@@ -1,0 +1,11 @@
+active_role: ''
+ai_hats_dir: .agent/ai-hats
+default_role: behaviorist
+harness:
+  channel: local
+  path: /Users/fedor/dev/ai-hats
+library_paths: []
+migration_step: 10
+provider: grok
+schema_version: 4
+task_prefix: CONS

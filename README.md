@@ -4,9 +4,9 @@ A place to work out consent delivery for ai-hats. Point fixes in the main
 repository do not hold: the next session hits the wrapper refusal again, the
 agent stops, and the person types `consent` in a shell escape.
 
-The card is HATS-2150:
+The card is CONS-001, moved out of the ai-hats backlog (HATS-2150 is cancelled there):
 
-    /Users/fedor/dev/ai-hats/.agent/ai-hats/tracker/backlog/tasks/HATS-2150/task.yaml
+    /Users/fedor/dev/ai-hats-consent/.agent/ai-hats/tracker/backlog/tasks/CONS-001/task.yaml
 
 ## What has to become true
 
