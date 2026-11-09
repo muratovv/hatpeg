@@ -1,4 +1,4 @@
-active_role: ''
+active_role: behaviorist
 ai_hats_dir: .agent/ai-hats
 default_role: behaviorist
 harness:
