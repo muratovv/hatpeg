@@ -1,0 +1,134 @@
+"""The hook asks on the verb and denies a bypass. It does not ask on make."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+HOOK = ROOT / "libraries" / "skills" / "consent" / "hooks" / "pre_bash.py"
+RULE = (ROOT / "libraries" / "rules" / "consent-probe" / "rule.md").read_text(encoding="utf-8")
+
+
+def _hook(
+    tmp_path: Path,
+    command: str,
+    *,
+    rule_text: str | None = RULE,
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    if rule_text is not None:
+        (rules / "consent-probe.md").write_text(rule_text, encoding="utf-8")
+    store = tmp_path / "store"
+    env = os.environ.copy()
+    env["CONSENT_DIR"] = str(store)
+    env["CONSENT_RULES"] = str(rules)
+    env.pop("CONSENT_TICKET", None)
+    result = subprocess.run(
+        [str(HOOK)],
+        cwd=tmp_path,
+        env=env,
+        input=json.dumps({"tool_input": {"command": command}}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result, store
+
+
+def _spoken(result: subprocess.CompletedProcess[str]) -> dict:
+    return json.loads(result.stdout)["hookSpecificOutput"]
+
+
+def test_the_verb_is_asked_and_the_ticket_names_the_operation(tmp_path: Path) -> None:
+    result, store = _hook(tmp_path, "consent make.probe 20")
+    assert result.returncode == 0
+    spoken = _spoken(result)
+    assert spoken["permissionDecision"] == "ask"
+    command = spoken["updatedInput"]["command"]
+    ticket_id, _, rest = command.partition(" ")
+    key, _, value = ticket_id.partition("=")
+    assert key == "CONSENT_TICKET"
+    assert rest == "consent make.probe 20"
+    body = json.loads((store / "tickets" / value).read_text(encoding="utf-8"))
+    assert body == {"name": "make.probe", "minutes": 20}
+
+
+def test_make_probe_is_not_asked(tmp_path: Path) -> None:
+    result, store = _hook(tmp_path, "make probe")
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert not store.exists()
+
+
+def test_echo_is_not_asked(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, "echo hi")
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+def test_env_make_probe_is_denied(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, "env make probe")
+    spoken = _spoken(result)
+    assert spoken["permissionDecision"] == "deny"
+    assert "updatedInput" not in spoken
+
+
+def test_command_make_probe_is_denied(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, "command make probe")
+    assert _spoken(result)["permissionDecision"] == "deny"
+
+
+def test_an_absolute_make_probe_is_denied(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, "/usr/bin/make probe")
+    assert _spoken(result)["permissionDecision"] == "deny"
+
+
+def test_a_compound_make_probe_is_not_asked(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, "cd . && make probe")
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+def test_a_compound_bypass_is_denied(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, "cd . && env make probe")
+    assert _spoken(result)["permissionDecision"] == "deny"
+
+
+def test_env_make_plain_is_not_denied(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, "env make plain")
+    assert result.stdout == ""
+
+
+def test_bash_c_is_expanded_one_level(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, "bash -c 'env make probe'")
+    assert _spoken(result)["permissionDecision"] == "deny"
+
+
+def test_a_newline_inside_quotes_is_not_a_separator(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, 'echo "env make probe\n"')
+    assert result.stdout == ""
+
+
+def test_a_quoted_bypass_stays_one_segment(tmp_path: Path) -> None:
+    result, _store = _hook(tmp_path, 'echo "env make probe"')
+    assert result.stdout == ""
+
+
+def test_a_rule_with_an_unknown_field_is_denied(tmp_path: Path) -> None:
+    rule = """---
+schema: 1
+consent:
+  - name: make.probe
+    binary: make
+    args: [probe]
+    flags: ["--force"]
+---
+"""
+    result, _store = _hook(tmp_path, "echo hi", rule_text=rule)
+    spoken = _spoken(result)
+    assert spoken["permissionDecision"] == "deny"
+    assert "unknown field 'flags'" in spoken["permissionDecisionReason"]
