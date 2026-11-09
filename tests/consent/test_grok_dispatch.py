@@ -82,6 +82,7 @@ def test_hitl_carries_the_ask_and_the_ticket(tmp_path: Path, monkeypatch, capsys
     assert code == 0
     spoken = _said(capsys)
     assert spoken["permissionDecision"] == "ask"
+    assert "make.probe needs your consent." in spoken["permissionDecisionReason"]
     assert "CONSENT_TICKET=" in spoken["updatedInput"]["command"]
     assert spoken["updatedInput"]["description"] == "Run consent verb once and wait"
 

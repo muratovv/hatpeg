@@ -283,16 +283,16 @@ def hook_main() -> int:
             return 0
         judged.append((segment, kind, name, minutes))
     rewritten: list[Segment] = []
-    asked = False
+    asked_name = ""
     for segment, kind, name, minutes in judged:
         if kind != "verb":
             rewritten.append(segment)
             continue
         ticket_id = mint_ticket(settings, name, minutes)
         rewritten.append(Segment(f"CONSENT_TICKET={ticket_id} {segment.text}", segment.trailing))
-        asked = True
-    if asked:
-        _ask(join_segments(rewritten), tool_input)
+        asked_name = asked_name or name
+    if asked_name:
+        _ask(join_segments(rewritten), tool_input, asked_name)
     return 0
 
 
@@ -650,8 +650,8 @@ def _emit(
     sys.stdout.write(json.dumps({"hookSpecificOutput": spoken}) + "\n")
 
 
-def _ask(command: str, tool_input: dict) -> None:
-    _emit("ask", "consent", command, tool_input)
+def _ask(command: str, tool_input: dict, name: str) -> None:
+    _emit("ask", f"{name} needs your consent.", command, tool_input)
 
 
 def _deny(reason: str) -> None:

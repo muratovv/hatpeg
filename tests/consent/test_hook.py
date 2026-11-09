@@ -52,6 +52,7 @@ def test_the_verb_is_asked_and_the_ticket_names_the_operation(tmp_path: Path) ->
     assert result.returncode == 0
     spoken = _spoken(result)
     assert spoken["permissionDecision"] == "ask"
+    assert spoken["permissionDecisionReason"] == "make.probe needs your consent."
     command = spoken["updatedInput"]["command"]
     ticket_id, _, rest = command.partition(" ")
     key, _, value = ticket_id.partition("=")
