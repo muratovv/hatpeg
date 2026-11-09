@@ -79,18 +79,19 @@ def load_settings() -> Settings:
     )
 
 
-def rules_dir(settings: Settings) -> Path:
+def rules_dir(settings: Settings, *, root: Path | None = None) -> Path:
     override = os.environ.get("CONSENT_RULES")
     if override:
         return Path(override)
-    return store_dir(settings) / "rules"
+    return store_dir(settings, root=root) / "rules"
 
 
-def store_dir(settings: Settings) -> Path:
+def store_dir(settings: Settings, *, root: Path | None = None) -> Path:
     override = os.environ.get("CONSENT_DIR")
     if override:
         return Path(override)
-    return Path.cwd() / settings.store
+    base = root if root is not None and root.is_dir() else Path.cwd()
+    return base / settings.store
 
 
 def load_operations(directory: Path) -> list[Operation]:
@@ -189,9 +190,11 @@ def write_grant(
     return path
 
 
-def mint_ticket(settings: Settings, name: str, minutes: int) -> str:
+def mint_ticket(
+    settings: Settings, name: str, minutes: int, *, root: Path | None = None
+) -> str:
     ticket_id = secrets.token_hex(16)
-    path = store_dir(settings) / "tickets" / ticket_id
+    path = store_dir(settings, root=root) / "tickets" / ticket_id
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps({"name": name, "minutes": minutes}) + "\n",
@@ -264,13 +267,15 @@ def verb_main(argv: list[str]) -> int:
 
 
 def hook_main() -> int:
-    tool_input = _tool_input_from_stdin()
+    payload = _payload_from_stdin()
+    tool_input = _tool_input(payload)
     if tool_input is None:
         return 0
     command = str(tool_input["command"])
+    root = _command_dir(payload)  # process cwd is the project pin, not the shell
     try:
         settings = load_settings()
-        operations = load_operations(rules_dir(settings))
+        operations = load_operations(rules_dir(settings, root=root))
     except RuleError as exc:
         _deny(str(exc))
         return 0
@@ -288,7 +293,7 @@ def hook_main() -> int:
         if kind != "verb":
             rewritten.append(segment)
             continue
-        ticket_id = mint_ticket(settings, name, minutes)
+        ticket_id = mint_ticket(settings, name, minutes, root=root)
         rewritten.append(Segment(f"CONSENT_TICKET={ticket_id} {segment.text}", segment.trailing))
         asked_name = asked_name or name
     if asked_name:
@@ -614,7 +619,7 @@ def _delimiter_at(text: str, index: int) -> str | None:
     return None
 
 
-def _tool_input_from_stdin() -> dict | None:
+def _payload_from_stdin() -> dict | None:
     raw = sys.stdin.read()
     if not raw.strip():
         return None
@@ -624,6 +629,12 @@ def _tool_input_from_stdin() -> dict | None:
         return None
     if not isinstance(payload, dict):
         return None
+    return payload
+
+
+def _tool_input(payload: dict | None) -> dict | None:
+    if payload is None:
+        return None
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):
         return None
@@ -631,6 +642,15 @@ def _tool_input_from_stdin() -> dict | None:
     if not isinstance(command, str) or not command.strip():
         return None
     return tool_input
+
+
+def _command_dir(payload: dict | None) -> Path | None:
+    if payload is None:
+        return None
+    raw = payload.get("cwd")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return Path(raw)
 
 
 def _emit(

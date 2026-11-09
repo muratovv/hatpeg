@@ -74,6 +74,46 @@ def test_the_ask_keeps_the_description(tmp_path: Path) -> None:
     assert updated["command"].endswith("consent make.probe 20")
 
 
+def test_the_ask_lands_in_the_command_directory(tmp_path: Path) -> None:
+    process_cwd = tmp_path / "process"
+    process_cwd.mkdir()
+    command_dir = tmp_path / "command"
+    rules = command_dir / ".consent" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "consent-probe.md").write_text(RULE, encoding="utf-8")
+    env = os.environ.copy()
+    env.pop("CONSENT_DIR", None)
+    env.pop("CONSENT_RULES", None)
+    env.pop("CONSENT_TICKET", None)
+    payload = {
+        "tool_input": {
+            "command": "consent make.probe 20",
+            "description": "Run consent verb once and wait",
+        },
+        "cwd": str(command_dir),
+    }
+    result = subprocess.run(
+        [str(HOOK)],
+        cwd=process_cwd,
+        env=env,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    spoken = json.loads(result.stdout)["hookSpecificOutput"] if result.stdout.strip() else {}
+    assert spoken.get("permissionDecision") == "ask"
+    assert spoken.get("permissionDecisionReason") == "make.probe needs your consent."
+    command = spoken["updatedInput"]["command"]
+    ticket_id, _, rest = command.partition(" ")
+    key, _, value = ticket_id.partition("=")
+    assert key == "CONSENT_TICKET"
+    assert rest == "consent make.probe 20"
+    assert (command_dir / ".consent" / "tickets" / value).is_file()
+    assert not (process_cwd / ".consent").exists()
+
+
 def test_make_probe_is_not_asked(tmp_path: Path) -> None:
     result, store = _hook(tmp_path, "make probe")
     assert result.returncode == 0
