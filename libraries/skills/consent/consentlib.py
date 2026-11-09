@@ -264,9 +264,10 @@ def verb_main(argv: list[str]) -> int:
 
 
 def hook_main() -> int:
-    command = _command_from_stdin()
-    if command is None:
+    tool_input = _tool_input_from_stdin()
+    if tool_input is None:
         return 0
+    command = str(tool_input["command"])
     try:
         settings = load_settings()
         operations = load_operations(rules_dir(settings))
@@ -291,7 +292,7 @@ def hook_main() -> int:
         rewritten.append(Segment(f"CONSENT_TICKET={ticket_id} {segment.text}", segment.trailing))
         asked = True
     if asked:
-        _ask(join_segments(rewritten))
+        _ask(join_segments(rewritten), tool_input)
     return 0
 
 
@@ -613,7 +614,7 @@ def _delimiter_at(text: str, index: int) -> str | None:
     return None
 
 
-def _command_from_stdin() -> str | None:
+def _tool_input_from_stdin() -> dict | None:
     raw = sys.stdin.read()
     if not raw.strip():
         return None
@@ -629,21 +630,28 @@ def _command_from_stdin() -> str | None:
     command = tool_input.get("command")
     if not isinstance(command, str) or not command.strip():
         return None
-    return command
+    return tool_input
 
 
-def _emit(decision: str, reason: str, updated: str | None = None) -> None:
+def _emit(
+    decision: str,
+    reason: str,
+    updated: str | None = None,
+    tool_input: dict | None = None,
+) -> None:
     spoken: dict[str, object] = {
         "permissionDecision": decision,
         "permissionDecisionReason": reason,
     }
     if updated is not None:
-        spoken["updatedInput"] = {"command": updated}
+        merged = dict(tool_input or {})
+        merged["command"] = updated
+        spoken["updatedInput"] = merged
     sys.stdout.write(json.dumps({"hookSpecificOutput": spoken}) + "\n")
 
 
-def _ask(command: str) -> None:
-    _emit("ask", "consent", command)
+def _ask(command: str, tool_input: dict) -> None:
+    _emit("ask", "consent", command, tool_input)
 
 
 def _deny(reason: str) -> None:

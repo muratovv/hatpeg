@@ -17,6 +17,7 @@ def _hook(
     command: str,
     *,
     rule_text: str | None = RULE,
+    tool_input: dict | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     rules = tmp_path / "rules"
     rules.mkdir()
@@ -27,11 +28,14 @@ def _hook(
     env["CONSENT_DIR"] = str(store)
     env["CONSENT_RULES"] = str(rules)
     env.pop("CONSENT_TICKET", None)
+    payload = {"command": command}
+    if tool_input is not None:
+        payload.update(tool_input)
     result = subprocess.run(
         [str(HOOK)],
         cwd=tmp_path,
         env=env,
-        input=json.dumps({"tool_input": {"command": command}}),
+        input=json.dumps({"tool_input": payload}),
         capture_output=True,
         text=True,
         check=False,
@@ -55,6 +59,18 @@ def test_the_verb_is_asked_and_the_ticket_names_the_operation(tmp_path: Path) ->
     assert rest == "consent make.probe 20"
     body = json.loads((store / "tickets" / value).read_text(encoding="utf-8"))
     assert body == {"name": "make.probe", "minutes": 20}
+
+
+def test_the_ask_keeps_the_description(tmp_path: Path) -> None:
+    result, _store = _hook(
+        tmp_path,
+        "consent make.probe 20",
+        tool_input={"description": "Run consent verb once and wait"},
+    )
+    updated = _spoken(result)["updatedInput"]
+    assert updated["description"] == "Run consent verb once and wait"
+    assert updated["command"].startswith("CONSENT_TICKET=")
+    assert updated["command"].endswith("consent make.probe 20")
 
 
 def test_make_probe_is_not_asked(tmp_path: Path) -> None:

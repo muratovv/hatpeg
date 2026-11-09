@@ -63,7 +63,7 @@ def _payload(command: str) -> str:
         {
             "hook_event_name": "PreToolUse",
             "toolName": "run_terminal_command",
-            "toolInput": {"command": command},
+            "toolInput": {"command": command, "description": "Run consent verb once and wait"},
             "cwd": "work",
         }
     )
@@ -83,6 +83,7 @@ def test_hitl_carries_the_ask_and_the_ticket(tmp_path: Path, monkeypatch, capsys
     spoken = _said(capsys)
     assert spoken["permissionDecision"] == "ask"
     assert "CONSENT_TICKET=" in spoken["updatedInput"]["command"]
+    assert spoken["updatedInput"]["description"] == "Run consent verb once and wait"
 
 
 def test_without_hitl_a_ticketed_ask_becomes_a_deny(tmp_path: Path, monkeypatch, capsys) -> None:
