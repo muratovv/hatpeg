@@ -302,14 +302,15 @@ def hook_main() -> int:
 
 
 def exec_real(binary: str, args: list[str]) -> int:
-    own = Path(sys.argv[0]).resolve().parent
-    self_path = Path(sys.argv[0]).resolve()
+    invoked = Path(sys.argv[0])  # the link on PATH, so a link beside the real binary does not hide it
+    own = invoked.parent
+    self_path = invoked
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if not entry:
             continue
         directory = Path(entry)
         try:
-            if directory.resolve() == own:
+            if directory.resolve() == own.resolve():
                 continue
         except OSError:
             continue
@@ -317,7 +318,7 @@ def exec_real(binary: str, args: list[str]) -> int:
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             continue
         try:
-            if candidate.resolve() == self_path:
+            if candidate.resolve() == self_path.resolve():
                 continue
         except OSError:
             continue

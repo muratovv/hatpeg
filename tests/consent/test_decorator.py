@@ -1,4 +1,4 @@
-"""The make shim closes probe and lets plain through."""
+"""The decorator closes probe and lets plain through."""
 
 from __future__ import annotations
 
@@ -9,8 +9,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BIN = ROOT / "libraries" / "skills" / "consent" / "bin" / "make"
-RULE = (ROOT / "libraries" / "rules" / "consent-probe" / "rule.md").read_text(encoding="utf-8")
+PROGRAM = ROOT / "libraries" / "skills" / "consent" / "bin" / "consent"
+RULE = (ROOT / "tests" / "probe" / "rules" / "consent-probe" / "rule.md").read_text(
+    encoding="utf-8"
+)
 
 
 def _run(
@@ -20,6 +22,9 @@ def _run(
     rule_text: str | None = RULE,
     use_env: bool = True,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    (shim / "make").symlink_to(PROGRAM)
     real = tmp_path / "real"
     real.mkdir()
     marker = tmp_path / "marker"
@@ -32,7 +37,7 @@ def _run(
     )
     program.chmod(0o755)
     env = os.environ.copy()
-    env["PATH"] = os.pathsep.join([str(BIN.parent), str(real), os.environ.get("PATH", "")])
+    env["PATH"] = os.pathsep.join([str(shim), str(real), os.environ.get("PATH", "")])
     env["CONSENT_MARKER"] = str(marker)
     env.pop("CONSENT_TICKET", None)
     if use_env:
@@ -46,7 +51,7 @@ def _run(
         env.pop("CONSENT_DIR", None)
         env.pop("CONSENT_RULES", None)
     result = subprocess.run(
-        [str(BIN), *args],
+        [str(shim / "make"), *args],
         cwd=tmp_path,
         env=env,
         capture_output=True,

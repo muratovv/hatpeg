@@ -14,7 +14,7 @@ ai_hats:
   runtime_hooks:
     PreToolUse:
       - matcher: Bash
-        script: hooks/pre_bash.py
+        script: hooks/hook.py
 license: MIT
 ---
 

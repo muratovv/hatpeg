@@ -9,11 +9,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / "libraries" / "skills" / "consent" / "bin"
-RULE = (ROOT / "libraries" / "rules" / "consent-probe" / "rule.md").read_text(encoding="utf-8")
+RULE = (ROOT / "tests" / "probe" / "rules" / "consent-probe" / "rule.md").read_text(
+    encoding="utf-8"
+)
 TICKET = "ab" * 16
 
 
-def _layout(tmp_path: Path) -> dict[str, str]:
+def _layout(tmp_path: Path) -> tuple[dict[str, str], Path]:
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    (shim / "make").symlink_to(SKILL / "consent")
     real = tmp_path / "real"
     real.mkdir()
     program = real / "make"
@@ -26,11 +31,11 @@ def _layout(tmp_path: Path) -> dict[str, str]:
     rules.mkdir()
     (rules / "consent-probe.md").write_text(RULE, encoding="utf-8")
     env = os.environ.copy()
-    env["PATH"] = os.pathsep.join([str(SKILL), str(real), os.environ.get("PATH", "")])
+    env["PATH"] = os.pathsep.join([str(SKILL), str(shim), str(real), os.environ.get("PATH", "")])
     env["CONSENT_DIR"] = str(tmp_path / "store")
     env["CONSENT_RULES"] = str(rules)
     env.pop("CONSENT_TICKET", None)
-    return env
+    return env, shim
 
 
 def _ticket(tmp_path: Path, *, name: str = "make.probe", minutes: int = 20) -> None:
@@ -53,7 +58,7 @@ def _verb(
 
 
 def test_a_matching_ticket_writes_a_grant_and_probe_runs(tmp_path: Path) -> None:
-    env = _layout(tmp_path)
+    env, shim = _layout(tmp_path)
     _ticket(tmp_path)
     env["CONSENT_TICKET"] = TICKET
     result = _verb(tmp_path, env, ["make.probe", "20"])
@@ -67,7 +72,7 @@ def test_a_matching_ticket_writes_a_grant_and_probe_runs(tmp_path: Path) -> None
     assert grant["minutes"] == 20
     env.pop("CONSENT_TICKET")
     probe = subprocess.run(
-        [str(SKILL / "make"), "probe"],
+        [str(shim / "make"), "probe"],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -80,14 +85,14 @@ def test_a_matching_ticket_writes_a_grant_and_probe_runs(tmp_path: Path) -> None
 
 
 def test_without_a_ticket_the_verb_writes_no_grant(tmp_path: Path) -> None:
-    env = _layout(tmp_path)
+    env, _shim = _layout(tmp_path)
     result = _verb(tmp_path, env, ["make.probe", "20"])
     assert result.returncode == 1
     assert not (tmp_path / "store" / "grants").exists()
 
 
 def test_a_spent_ticket_does_not_write_again(tmp_path: Path) -> None:
-    env = _layout(tmp_path)
+    env, _shim = _layout(tmp_path)
     _ticket(tmp_path)
     env["CONSENT_TICKET"] = TICKET
     assert _verb(tmp_path, env, ["make.probe", "20"]).returncode == 0
@@ -99,7 +104,7 @@ def test_a_spent_ticket_does_not_write_again(tmp_path: Path) -> None:
 
 
 def test_a_different_minute_count_does_not_spend_the_ticket(tmp_path: Path) -> None:
-    env = _layout(tmp_path)
+    env, _shim = _layout(tmp_path)
     _ticket(tmp_path, minutes=20)
     env["CONSENT_TICKET"] = TICKET
     result = _verb(tmp_path, env, ["make.probe", "5"])
@@ -109,7 +114,7 @@ def test_a_different_minute_count_does_not_spend_the_ticket(tmp_path: Path) -> N
 
 
 def test_an_unknown_operation_writes_no_grant(tmp_path: Path) -> None:
-    env = _layout(tmp_path)
+    env, _shim = _layout(tmp_path)
     _ticket(tmp_path, name="make.plain")
     env["CONSENT_TICKET"] = TICKET
     result = _verb(tmp_path, env, ["make.plain", "20"])

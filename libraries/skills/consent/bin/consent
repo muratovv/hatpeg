@@ -6,7 +6,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from consentlib import verb_main
+from consentlib import decorator_main, hook_main, verb_main
 
 if __name__ == "__main__":
-    raise SystemExit(verb_main(sys.argv))
+    name = Path(sys.argv[0]).name
+    if name == "hook.py":
+        raise SystemExit(hook_main())
+    if name == "consent":
+        raise SystemExit(verb_main(sys.argv))
+    raise SystemExit(decorator_main(sys.argv))
