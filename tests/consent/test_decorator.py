@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROGRAM = ROOT / "libraries" / "skills" / "consent" / "bin" / "consent"
+PROGRAM = ROOT / "libraries" / "experimental" / "skills" / "consent-engine" / "bin" / "consent"
 RULE = (ROOT / "tests" / "probe" / "rules" / "consent-probe" / "rule.md").read_text(
     encoding="utf-8"
 )
@@ -77,6 +77,90 @@ def _grant(tmp_path: Path, *, ok_at: float, expires_at: float) -> None:
         + "\n",
         encoding="utf-8",
     )
+
+
+def test_the_shipped_git_shim_closes_push_and_does_not_run_git(tmp_path: Path) -> None:
+    shim = ROOT / "libraries" / "experimental" / "skills" / "consent-engine" / "bin" / "git"
+    real = tmp_path / "real"
+    real.mkdir()
+    marker = tmp_path / "marker"
+    program = real / "git"
+    program.write_text(
+        "#!/bin/sh\nprintf called > \"$CONSENT_MARKER\"\n",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = os.pathsep.join([str(real), os.environ.get("PATH", "")])
+    env["CONSENT_MARKER"] = str(marker)
+    env["CONSENT_DIR"] = str(tmp_path / "store")
+    env["CONSENT_RULES"] = str(ROOT / "libraries" / "experimental" / "rules")
+    env.pop("CONSENT_TICKET", None)
+    result = subprocess.run(
+        [str(shim), "push"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert result.stderr == "consent git.push 20\n"
+    assert not marker.exists()
+
+
+def test_a_flag_distinguishes_push_force_from_push(tmp_path: Path) -> None:
+    shim = ROOT / "libraries" / "experimental" / "skills" / "consent-engine" / "bin" / "git"
+    real = tmp_path / "real"
+    real.mkdir()
+    marker = tmp_path / "marker"
+    program = real / "git"
+    program.write_text(
+        "#!/bin/sh\nprintf called > \"$CONSENT_MARKER\"\n",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    (rules / "git-push.md").write_text(
+        "---\n"
+        "schema: 1\n"
+        "consent:\n"
+        "  - name: git.push\n"
+        "    binary: git\n"
+        "    args: [push]\n"
+        "  - name: git.push.force\n"
+        "    binary: git\n"
+        "    args: [push, --force]\n"
+        "---\n",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    env["PATH"] = os.pathsep.join([str(real), os.environ.get("PATH", "")])
+    env["CONSENT_MARKER"] = str(marker)
+    env["CONSENT_DIR"] = str(tmp_path / "store")
+    env["CONSENT_RULES"] = str(rules)
+    env.pop("CONSENT_TICKET", None)
+
+    def run(args: list[str]) -> subprocess.CompletedProcess[str]:
+        marker.unlink(missing_ok=True)
+        return subprocess.run(
+            [str(shim), *args],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    force = run(["push", "--force"])
+    assert force.returncode == 2
+    assert force.stderr == "consent git.push.force 20\n"
+    assert not marker.exists()
+    plain = run(["push"])
+    assert plain.returncode == 2
+    assert plain.stderr == "consent git.push 20\n"
+    assert not marker.exists()
 
 
 def test_probe_without_a_grant_exits_2_and_does_not_run_make(tmp_path: Path) -> None:

@@ -4,7 +4,7 @@ composition:
   rules:
     - consent-probe
   skills:
-    - consent
+    - consent-engine
 injection: |
   # ROLE: CONSENT-PROBE
 

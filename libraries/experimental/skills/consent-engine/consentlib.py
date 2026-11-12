@@ -141,13 +141,16 @@ def parse_rule_file(path: Path) -> list[Operation]:
 def match_operation(
     binary: str, argv_rest: list[str], operations: list[Operation]
 ) -> Operation | None:
-    positional = [token for token in argv_rest if not token.startswith("-")]
+    best: Operation | None = None
     for operation in operations:
         if operation.binary != binary:
             continue
-        if _in_order(positional, operation.args):
-            return operation
-    return None
+        if not _in_order(argv_rest, operation.args):
+            continue
+        # a shorter list would swallow a flag the longer one names
+        if best is None or len(operation.args) > len(best.args):
+            best = operation
+    return best
 
 
 def live_grant(settings: Settings, name: str, now: float | None = None) -> dict | None:
@@ -286,7 +289,15 @@ def hook_main() -> int:
         if kind == "bypass":
             _deny("bypass of a covered binary")
             return 0
+        # always-approve answers a hook ask by itself, so the verb never starts
+        if kind == "verb" and _permission_mode(payload) == "bypassPermissions":
+            _deny("always-approve answers a consent ask by itself")
+            return 0
         judged.append((segment, kind, name, minutes))
+    # a bundled ask is not shown, so the verb must not start
+    if any(kind == "verb" for _, kind, _, _ in judged) and len(judged) != 1:
+        _deny("a consent verb has to be the whole command")
+        return 0
     rewritten: list[Segment] = []
     asked_name = ""
     for segment, kind, name, minutes in judged:
@@ -643,6 +654,16 @@ def _tool_input(payload: dict | None) -> dict | None:
     if not isinstance(command, str) or not command.strip():
         return None
     return tool_input
+
+
+def _permission_mode(payload: dict | None) -> str:
+    if payload is None:
+        return ""
+    native = payload.get("native")
+    if not isinstance(native, dict):
+        return ""
+    mode = native.get("permissionMode")
+    return mode if isinstance(mode, str) else ""
 
 
 def _command_dir(payload: dict | None) -> Path | None:

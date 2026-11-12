@@ -1,0 +1,7 @@
+---
+schema: 1
+consent:
+  - name: git.push
+    binary: git
+    args: [push]
+---

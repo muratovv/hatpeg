@@ -8,10 +8,15 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "libraries" / "skills" / "consent" / "hooks" / "hook.py"
+HOOK = ROOT / "libraries" / "experimental" / "skills" / "consent-engine" / "hooks" / "hook.py"
+PROGRAM = ROOT / "libraries" / "experimental" / "skills" / "consent-engine" / "bin" / "consent"
 RULE = (ROOT / "tests" / "probe" / "rules" / "consent-probe" / "rule.md").read_text(
     encoding="utf-8"
 )
+
+
+def test_the_hook_launcher_is_the_consent_program() -> None:
+    assert HOOK.resolve() == PROGRAM.resolve()
 
 
 def _hook(
@@ -20,6 +25,7 @@ def _hook(
     *,
     rule_text: str | None = RULE,
     tool_input: dict | None = None,
+    extra: dict | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     rules = tmp_path / "rules"
     rules.mkdir()
@@ -33,11 +39,14 @@ def _hook(
     payload = {"command": command}
     if tool_input is not None:
         payload.update(tool_input)
+    event = {"tool_input": payload}
+    if extra is not None:
+        event.update(extra)
     result = subprocess.run(
         [str(HOOK)],
         cwd=tmp_path,
         env=env,
-        input=json.dumps({"tool_input": payload}),
+        input=json.dumps(event),
         capture_output=True,
         text=True,
         check=False,
@@ -74,6 +83,29 @@ def test_the_ask_keeps_the_description(tmp_path: Path) -> None:
     assert updated["description"] == "Run consent verb once and wait"
     assert updated["command"].startswith("CONSENT_TICKET=")
     assert updated["command"].endswith("consent make.probe 20")
+
+
+def test_always_approve_is_denied_and_writes_no_ticket(tmp_path: Path) -> None:
+    result, store = _hook(
+        tmp_path,
+        "consent make.probe 20",
+        extra={"native": {"permissionMode": "bypassPermissions"}},
+    )
+    assert result.returncode == 0
+    spoken = _spoken(result)
+    assert spoken["permissionDecision"] == "deny"
+    assert "updatedInput" not in spoken
+    assert not (store / "tickets").exists()
+
+
+def test_always_approve_lets_a_plain_command_through(tmp_path: Path) -> None:
+    result, _store = _hook(
+        tmp_path,
+        "make build",
+        extra={"native": {"permissionMode": "bypassPermissions"}},
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == ""
 
 
 def test_the_ask_lands_in_the_command_directory(tmp_path: Path) -> None:
@@ -155,6 +187,17 @@ def test_a_compound_make_probe_is_not_asked(tmp_path: Path) -> None:
 def test_a_compound_bypass_is_denied(tmp_path: Path) -> None:
     result, _store = _hook(tmp_path, "cd . && env make probe")
     assert _spoken(result)["permissionDecision"] == "deny"
+
+
+def test_a_bundled_verb_is_denied_and_writes_no_ticket(tmp_path: Path) -> None:
+    result, store = _hook(
+        tmp_path,
+        "command -v consent; type consent; consent make.probe 20",
+    )
+    spoken = _spoken(result)
+    assert spoken["permissionDecision"] == "deny"
+    assert "updatedInput" not in spoken
+    assert not (store / "tickets").exists()
 
 
 def test_env_make_plain_is_not_denied(tmp_path: Path) -> None:

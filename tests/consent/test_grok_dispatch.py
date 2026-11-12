@@ -11,14 +11,14 @@ from ai_hats.env import ENV_RUN_MODE, ENV_RUN_MODE_HITL
 from ai_hats.surfaces.grok.hook_dispatcher import dispatch_hook
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILL = ROOT / "libraries" / "skills" / "consent"
+SKILL = ROOT / "libraries" / "experimental" / "skills" / "consent-engine"
 RULE = (ROOT / "tests" / "probe" / "rules" / "consent-probe" / "rule.md").read_text(
     encoding="utf-8"
 )
 
 
 def _mirror(cache: Path) -> Path:
-    mirrored = cache / "skills" / "consent"
+    mirrored = cache / "skills" / "consent-engine"
     shutil.copytree(SKILL, mirrored)
     hook = mirrored / "hooks" / "hook.py"
     hook.chmod(0o755)
@@ -32,7 +32,7 @@ def _mirror(cache: Path) -> Path:
                         {
                             "matcher": "Bash",
                             "command": str(hook),
-                            "tag": "ai-hats:consent:PreToolUse:Bash:hook",
+                            "tag": "ai-hats:consent-engine:PreToolUse:Bash:hook",
                         }
                     ]
                 },
