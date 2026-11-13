@@ -80,6 +80,13 @@ def load_settings() -> Settings:
 
 
 def rules_dir(settings: Settings, *, root: Path | None = None) -> Path:
+    library = os.environ.get("AI_HATS_LIBRARY_DIR")
+    if library is not None:
+        path = Path(library)
+        # A missing catalog is a broken session. .consent/rules would hide it.
+        if library == "" or not path.is_dir():
+            raise RuleError(f"AI_HATS_LIBRARY_DIR does not exist: {library}")
+        return path
     override = os.environ.get("CONSENT_RULES")
     if override:
         return Path(override)
@@ -98,18 +105,98 @@ def load_operations(directory: Path) -> list[Operation]:
     if not directory.is_dir():
         return []
     operations: list[Operation] = []
-    for path in sorted(item for item in directory.iterdir() if item.is_file()):
-        operations.extend(parse_rule_file(path))
+    seen: dict[str, Path] = {}
+    for path in _rule_files(directory):
+        for operation in parse_rule_file(path):
+            prior = seen.get(operation.name)
+            if prior is not None:
+                raise RuleError(
+                    f"duplicate operation {operation.name!r} in {prior.name} and {path.name}"
+                )
+            seen[operation.name] = path
+            operations.append(operation)
     return operations
 
 
+def _rule_files(directory: Path) -> list[Path]:
+    library = os.environ.get("AI_HATS_LIBRARY_DIR")
+    # Only the session catalog is a tree. CONSENT_RULES and .consent/rules stay flat.
+    if library and Path(library) == directory:
+        root = directory.resolve()
+        found: list[Path] = []
+        for path in sorted(directory.rglob("*")):
+            if not path.is_file():
+                continue
+            try:
+                resolved = path.resolve()
+            except OSError:
+                continue
+            # A link that resolves outside the catalog is not a published rule.
+            if _inside(resolved, root):
+                found.append(path)
+        return found
+    return sorted(item for item in directory.iterdir() if item.is_file())
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
 def parse_rule_file(path: Path) -> list[Operation]:
-    block = extract_frontmatter(path.read_text(encoding="utf-8"))
-    if block is None:
-        return []
-    lines = block.splitlines()
-    if _schema(lines) != 1:
-        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return []  # a skill tree ships bytecode; that file is not a rule
+    for block in _fenced_blocks(text):
+        lines = block.splitlines()
+        kind = _schema_kind(lines)
+        if kind == "absent":
+            # A host prompt fence cannot carry consent. The next fence can.
+            continue
+        if kind != "1":
+            return []
+        return _operations_in(lines, path)
+    return []
+
+
+def _fenced_blocks(text: str) -> list[str]:
+    lines = text.splitlines()
+    blocks: list[str] = []
+    index = 0
+    while index < len(lines):
+        if lines[index].strip() != "---":
+            index += 1
+            continue
+        end = next(
+            (cursor for cursor in range(index + 1, len(lines)) if lines[cursor].strip() == "---"),
+            None,
+        )
+        if end is None:
+            break
+        blocks.append("\n".join(lines[index + 1 : end]))
+        index = end + 1
+    return blocks
+
+
+def _schema_kind(lines: list[str]) -> str:
+    found = False
+    for raw in lines:
+        if not raw.strip() or raw[0] in " \t":
+            continue
+        key, _, value = raw.partition(":")
+        if key.strip() != "schema":
+            continue
+        if value.strip() != "1":
+            return "foreign"
+        found = True
+    return "1" if found else "absent"
+
+
+def _operations_in(lines: list[str], path: Path) -> list[Operation]:
     operations: list[Operation] = []
     index = 0
     seen_consent = False
@@ -127,7 +214,9 @@ def parse_rule_file(path: Path) -> list[Operation]:
             index += 1
             continue
         if key != "consent":
-            raise RuleError(f"{path.name}: unknown field {key!r}")
+            # A host header and SKILL.md nest their own keys. Those lines are not operations.
+            index = _after_nested(lines, index + 1)
+            continue
         if value:
             raise RuleError(f"{path.name}: consent must be a list")
         if seen_consent:
@@ -455,18 +544,14 @@ def _bool_scalar(value: str, key: str) -> bool:
     raise RuleError(f"SKILL.md {key} is {value!r}")
 
 
-def _schema(lines: list[str]) -> int | None:
-    found: int | None = None
-    for raw in lines:
-        if not raw.strip() or raw[0] in " \t":
-            continue
-        key, _, value = raw.partition(":")
-        if key.strip() != "schema":
-            continue
-        if value.strip() != "1":
-            return None
-        found = 1
-    return found
+def _after_nested(lines: list[str], start: int) -> int:
+    index = start
+    while index < len(lines):
+        raw = lines[index]
+        if raw.strip() and raw[0] not in " \t":
+            return index
+        index += 1
+    return index
 
 
 def _parse_operations(

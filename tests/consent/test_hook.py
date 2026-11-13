@@ -9,14 +9,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HOOK = ROOT / "libraries" / "experimental" / "skills" / "consent-engine" / "hooks" / "hook.py"
-PROGRAM = ROOT / "libraries" / "experimental" / "skills" / "consent-engine" / "bin" / "consent"
 RULE = (ROOT / "tests" / "probe" / "rules" / "consent-probe" / "rule.md").read_text(
     encoding="utf-8"
 )
 
 
 def test_the_hook_launcher_is_the_consent_program() -> None:
-    assert HOOK.resolve() == PROGRAM.resolve()
+    assert HOOK.is_file()
+    assert not HOOK.is_symlink()
+    assert "hook_main" in HOOK.read_text(encoding="utf-8")
 
 
 def _hook(
@@ -33,6 +34,7 @@ def _hook(
         (rules / "consent-probe.md").write_text(rule_text, encoding="utf-8")
     store = tmp_path / "store"
     env = os.environ.copy()
+    env.pop("AI_HATS_LIBRARY_DIR", None)
     env["CONSENT_DIR"] = str(store)
     env["CONSENT_RULES"] = str(rules)
     env.pop("CONSENT_TICKET", None)
@@ -116,6 +118,7 @@ def test_the_ask_lands_in_the_command_directory(tmp_path: Path) -> None:
     rules.mkdir(parents=True)
     (rules / "consent-probe.md").write_text(RULE, encoding="utf-8")
     env = os.environ.copy()
+    env.pop("AI_HATS_LIBRARY_DIR", None)
     env.pop("CONSENT_DIR", None)
     env.pop("CONSENT_RULES", None)
     env.pop("CONSENT_TICKET", None)

@@ -1,5 +1,5 @@
 schema_version: 1
 type: composite
 expr: >-
-  consent-probe::prompt + rules::git-push + skills::consent-engine
+  consent-probe::prompt + rules::git-push + rules::deploy + skills::consent-engine
   + hooks::consent-engine::git-push

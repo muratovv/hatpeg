@@ -37,6 +37,7 @@ def _run(
     )
     program.chmod(0o755)
     env = os.environ.copy()
+    env.pop("AI_HATS_LIBRARY_DIR", None)
     env["PATH"] = os.pathsep.join([str(shim), str(real), os.environ.get("PATH", "")])
     env["CONSENT_MARKER"] = str(marker)
     env.pop("CONSENT_TICKET", None)
@@ -91,6 +92,7 @@ def test_the_shipped_git_shim_closes_push_and_does_not_run_git(tmp_path: Path) -
     )
     program.chmod(0o755)
     env = os.environ.copy()
+    env.pop("AI_HATS_LIBRARY_DIR", None)
     env["PATH"] = os.pathsep.join([str(real), os.environ.get("PATH", "")])
     env["CONSENT_MARKER"] = str(marker)
     env["CONSENT_DIR"] = str(tmp_path / "store")
@@ -136,6 +138,7 @@ def test_a_flag_distinguishes_push_force_from_push(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     env = os.environ.copy()
+    env.pop("AI_HATS_LIBRARY_DIR", None)
     env["PATH"] = os.pathsep.join([str(real), os.environ.get("PATH", "")])
     env["CONSENT_MARKER"] = str(marker)
     env["CONSENT_DIR"] = str(tmp_path / "store")

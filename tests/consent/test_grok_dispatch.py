@@ -49,6 +49,7 @@ def _env(monkeypatch, cache: Path, store: Path, rules: Path) -> None:
     monkeypatch.setenv("AI_HATS_SESSION_CACHE_DIR", str(cache))
     monkeypatch.setenv("CONSENT_DIR", str(store))
     monkeypatch.setenv("CONSENT_RULES", str(rules))
+    monkeypatch.delenv("AI_HATS_LIBRARY_DIR", raising=False)
     monkeypatch.delenv("CONSENT_TICKET", raising=False)
     monkeypatch.delenv(ENV_RUN_MODE, raising=False)
 

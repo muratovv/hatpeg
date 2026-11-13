@@ -31,6 +31,7 @@ def _layout(tmp_path: Path) -> tuple[dict[str, str], Path]:
     rules.mkdir()
     (rules / "consent-probe.md").write_text(RULE, encoding="utf-8")
     env = os.environ.copy()
+    env.pop("AI_HATS_LIBRARY_DIR", None)
     env["PATH"] = os.pathsep.join([str(SKILL), str(shim), str(real), os.environ.get("PATH", "")])
     env["CONSENT_DIR"] = str(tmp_path / "store")
     env["CONSENT_RULES"] = str(rules)
