@@ -13,4 +13,4 @@ consent:
     args: [push]
 ---
 
-`git push` закрыт. Грант: отдельной командой `consent git.push 20`, дождись ок, затем один `git push`. Дальше остановись. Рядом с глаголом других команд нет.
+`git push` is closed. The verb is `consent git.push 20`.

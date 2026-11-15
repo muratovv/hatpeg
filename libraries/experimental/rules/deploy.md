@@ -13,4 +13,4 @@ consent:
     args: [deploy]
 ---
 
-`make deploy` закрыт. Грант: отдельной командой `consent make.deploy 20`, дождись ок, затем один `make deploy`. Дальше остановись. Рядом с глаголом других команд нет.
+`make deploy` is closed. The verb is `consent make.deploy 20`.

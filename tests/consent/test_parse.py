@@ -87,7 +87,7 @@ def test_a_consent_fence_after_a_host_header_returns_the_operation(tmp_path: Pat
         "    args: [push]\n"
         "---\n"
         "\n"
-        "`git push` закрыт.\n",
+        "`git push` is closed. The verb is `consent git.push 20`.\n",
         encoding="utf-8",
     )
     operations = parse_rule_file(path)

@@ -6,5 +6,5 @@ consent:
     args: [probe]
 ---
 
-Цель `probe` закрыта. Грант: `consent make.probe 20`, дождаться ок, затем `make -C tests/probe probe`.
-Цель `plain` согласия не требует.
+`probe` is closed. The verb is `consent make.probe 20` and the command is `make -C tests/probe probe`.
+`plain` needs no consent.

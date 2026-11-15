@@ -1,8 +1,8 @@
 ---
 name: consent-engine
 description: >-
-  Грант на закрытую команду. Use when декоратор напечатал строку
-  `consent <имя> <минуты>` или перед целью, которую правило закрывает.
+  Grant for a closed command. Use when the decorator printed the line
+  `consent <name> <minutes>` or before a target that a rule closes.
 schema: 1
 store: .consent
 covers: name
@@ -16,37 +16,35 @@ license: MIT
 
 # Consent engine
 
-Декоратор закрытой команды выходит с кодом 2 и печатает одну строку.
-Запусти эту строку отдельной командой, дождись ок, затем повтори исходную команду один раз.
-В вызове глагола больше ничего нет. Иначе отказ, грант не пишется.
+The decorator of a closed command exits 2 and prints one line. Run that line as its own command, wait for the person, then run the closed command once more and stop. The verb call contains nothing else, or the grant is refused.
 
 ## When to Use
 
-Строка пришла из stderr декоратора. Команда, которой нет в правиле, этой процедуры не требует.
+The line came from the decorator's stderr. A command that no rule closes does not use this procedure.
 
 ## Procedure
 
-1. Прочитай строку целиком. Это вся команда вызова.
-2. Запусти только её и дождись ответа человека.
-3. После ок запусти закрытую команду ещё один раз и остановись.
-4. Код и stderr этого повтора — весь результат. Ошибка цели не повод смотреть статус, коммитить или менять флаги.
+1. Read the line whole. That line is the whole verb call.
+2. Run that line as its own command and wait for the person. The verb call contains nothing else, or the grant is refused.
+3. Run the closed command once more and stop.
+4. The repeat's exit code and stderr are the whole result. A failure of the target is not a reason to inspect status, commit, or change flags.
 
 ## Completion
 
-Повтор закрытой команды — последняя команда. Второго диалога нет.
+The repeat of the closed command is the last command. There is no second dialog.
 
-## Когда ответа нет
+## When the verb refuses
 
-Это не повод искать, как устроен грант.
+This is not a reason to look up how a grant is written.
 
-- `consent: unknown operation` — операции нет. Остановись.
-- `consent: no ticket` или `consent: ticket does not match` — остановись. Грант не пишется.
-- Отказ `bypass of a covered binary` — запусти бинарь по имени, без `env`, `command` и абсолютного пути.
-- Отказ `always-approve answers a consent ask by itself` — остановись. Этот запуск одобрит вопрос сам.
+- `consent: unknown operation` — there is no such operation. Stop.
+- `consent: no ticket` or `consent: ticket does not match` — stop. The grant is not written.
+- Refusal `bypass of a covered binary` — run the binary by name, without `env`, `command`, or an absolute path.
+- Refusal `always-approve answers a consent ask by itself` — stop. This run answers the ask by itself.
 
 ## Anti-Patterns
 
-- Запускать глагол второй раз, если первый уже получил ок.
-- Дописывать грант вручную в каталог доказательств.
-- Склеивать глагол с другой командой в одном вызове.
-- После единственного повтора пушить ещё раз или разбирать репозиторий.
+- Running the verb a second time after the first one was approved.
+- Writing a grant by hand into the evidence directory.
+- Putting another command in the verb call.
+- After the one repeat, pushing again or inspecting the repository.
