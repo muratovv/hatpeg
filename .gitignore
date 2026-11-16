@@ -1,1 +1,6 @@
 .agent/ai-hats/
+.pytest_cache/
+.venv/
+.consent/
+__pycache__/
+*.pyc

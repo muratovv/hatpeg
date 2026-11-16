@@ -1,0 +1,9 @@
+name: consent-probe
+composition:
+  traits: []
+  rules:
+    - consent-probe
+  skills:
+    - consent-engine
+injection: |
+  # ROLE: CONSENT-PROBE
