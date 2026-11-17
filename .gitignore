@@ -4,3 +4,4 @@
 .consent/
 __pycache__/
 *.pyc
+ai-hats.yaml.lock
