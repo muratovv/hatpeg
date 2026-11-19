@@ -3,4 +3,4 @@ type: hook
 kind: runtime
 at: PreToolUse
 matcher: "*"
-run: ../../skills/event-engine/hooks/log.py
+run: ../../skills/event-engine/hooks/engine.py

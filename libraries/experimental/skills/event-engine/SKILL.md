@@ -1,8 +1,8 @@
 ---
 name: event-engine
 description: >-
-  Log every tool call. The PreToolUse hook records action.display and
-  lets the harness run the action.
+  Receive every harness event and run whatever the ruleset matches.
+  The harness still performs the tool.
 ai_hats:
   schema_version: 1
   type: skill
@@ -11,4 +11,4 @@ license: MIT
 
 # Event engine
 
-A PreToolUse hook on every tool loads the session snapshot, appends one display line, and exits without a decision. The harness then runs the tool once.
+The harness calls this engine on every PreToolUse and PostToolUse. The session ruleset decides which handlers run. Silence from the engine lets the harness perform the tool once.

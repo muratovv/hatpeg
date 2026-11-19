@@ -26,10 +26,10 @@ def _expression() -> str:
     return document["expr"]
 
 
-def _payload(tool: str, tool_input: dict) -> str:
+def _payload(event: str, tool: str, tool_input: dict) -> str:
     return json.dumps(
         {
-            "hook_event_name": "PreToolUse",
+            "hook_event_name": event,
             "toolName": tool,
             "toolInput": tool_input,
             "cwd": "work",
@@ -52,9 +52,11 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
     )
     apply(plan)
     manifest = json.loads((session / "hooks.json").read_text(encoding="utf-8"))
-    rows = manifest["hooks"]["PreToolUse"]
-    assert len(rows) == 1
-    assert rows[0]["matcher"] == "*"
+    assert set(manifest["hooks"]) == {"PreToolUse", "PostToolUse"}
+    for rows in manifest["hooks"].values():
+        assert len(rows) == 1
+        assert rows[0]["matcher"] == "*"
+        assert rows[0]["command"].endswith("hooks/engine.py")
     for key, value in plan.env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv(ENV_SESSION_ID, session.name)
@@ -64,14 +66,16 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
     marker = tmp_path / "should-not-run"
     code = dispatch_hook(
         "PreToolUse",
-        stdin=io.StringIO(_payload("run_terminal_command", {"command": f"touch {marker}"})),
+        stdin=io.StringIO(
+            _payload("PreToolUse", "run_terminal_command", {"command": f"touch {marker}"})
+        ),
     )
     assert code == 0
     assert capsys.readouterr().out == ""
     code = dispatch_hook(
-        "PreToolUse",
+        "PostToolUse",
         stdin=io.StringIO(
-            _payload("write", {"file_path": "notes.txt", "content": "secret-body"})
+            _payload("PostToolUse", "write", {"file_path": "notes.txt", "content": "secret-body"})
         ),
     )
     assert code == 0
