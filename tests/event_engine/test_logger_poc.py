@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "experimental" / "event-engine"
+ENGINE = ROOT / "libraries" / "experimental" / "skills" / "event-engine"
 BIN = ENGINE / "bin" / "event-engine"
 EXAMPLE = ENGINE / "examples" / "session-log.yaml"
 LOGGER = ENGINE / "event_engine" / "handlers" / "session_log.py"

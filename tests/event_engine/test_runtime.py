@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "experimental" / "event-engine"
+ENGINE = ROOT / "libraries" / "experimental" / "skills" / "event-engine"
 sys.path.insert(0, str(ENGINE))
 
 from event_engine.contract import Action, Rule, Step
@@ -146,6 +146,23 @@ time.sleep(2)
     assert counter.read_text(encoding="utf-8") == "1"
     assert "event-engine: fail_open timeout" in captured.err
     assert elapsed < 1.5
+
+
+def test_empty_argv_does_not_spawn_t(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    counter = tmp_path / "count"
+    handler = _write_handler(tmp_path, "raise SystemExit(0)\n")
+    action = Action(display="echo hi", argv=(), input={})
+    snapshot = make_snapshot(
+        rules=(_rule(5000),),
+        handlers={"session.log": str(handler)},
+    )
+    code = execute(snapshot, action, log_path=tmp_path / "session.log")
+    captured = capfd.readouterr()
+    assert code == 0
+    assert not counter.exists()
+    assert "fail_open" not in captured.err
 
 
 def test_empty_rules_skip_the_handler(

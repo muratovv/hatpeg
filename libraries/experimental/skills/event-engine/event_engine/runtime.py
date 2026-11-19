@@ -22,7 +22,9 @@ def execute(snapshot: Snapshot, action: Action, *, log_path: Path) -> int:
 
 
 def _run_t(action: Action) -> int:
-    """Run T and return its exit code."""
+    """Run T. Empty argv means the caller performs T after this returns."""
+    if not action.argv:
+        return 0
     completed = subprocess.run(action.argv, check=False)
     return completed.returncode
 

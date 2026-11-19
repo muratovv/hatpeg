@@ -1,0 +1,83 @@
+"""A grok session calls the event-engine hook on every tool and runs it once."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+import yaml
+from ai_hats.env import ENV_LIBRARY_DIR, ENV_SESSION_CACHE_DIR
+from ai_hats.processing import Root, compose
+from ai_hats.session_artifacts import RunMode, SessionPolicy
+from ai_hats.session_plan import plan_session, probe_host
+from ai_hats.surfaces.grok.hook_dispatcher import dispatch_hook
+from ai_hats.surfaces.grok.provider import GrokSurface
+from ai_hats.surfaces.plan import apply
+from ai_hats_core.layout import ProjectLayout
+from ai_hats_observe.trace import ENV_SESSION_ID
+
+ROOT = Path(__file__).resolve().parents[2]
+LIBRARY = ROOT / "libraries" / "experimental"
+
+
+def _expression() -> str:
+    document = yaml.safe_load((LIBRARY / "event-log.yaml").read_text(encoding="utf-8"))
+    return document["expr"]
+
+
+def _payload(tool: str, tool_input: dict) -> str:
+    return json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "toolName": tool,
+            "toolInput": tool_input,
+            "cwd": "work",
+        }
+    )
+
+
+def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatch, capsys) -> None:
+    layout = ProjectLayout(root=ROOT, base=ROOT / ".agent" / "ai-hats")
+    composition = compose(_expression(), [Root(LIBRARY)], layout=layout, diagnostics=[])
+    session = tmp_path / "session"
+    plan = plan_session(
+        composition,
+        GrokSurface(),
+        run_mode=RunMode.HITL,
+        policy=SessionPolicy(),
+        root=session,
+        layout=layout,
+        host=probe_host(surface=GrokSurface(), cwd=ROOT),
+    )
+    apply(plan)
+    manifest = json.loads((session / "hooks.json").read_text(encoding="utf-8"))
+    rows = manifest["hooks"]["PreToolUse"]
+    assert len(rows) == 1
+    assert rows[0]["matcher"] == "*"
+    for key, value in plan.env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv(ENV_SESSION_ID, session.name)
+    assert plan.env[ENV_SESSION_CACHE_DIR] == str(session)
+    assert Path(plan.env[ENV_LIBRARY_DIR]).is_dir()
+
+    marker = tmp_path / "should-not-run"
+    code = dispatch_hook(
+        "PreToolUse",
+        stdin=io.StringIO(_payload("run_terminal_command", {"command": f"touch {marker}"})),
+    )
+    assert code == 0
+    assert capsys.readouterr().out == ""
+    code = dispatch_hook(
+        "PreToolUse",
+        stdin=io.StringIO(
+            _payload("write", {"file_path": "notes.txt", "content": "secret-body"})
+        ),
+    )
+    assert code == 0
+    assert capsys.readouterr().out == ""
+    log = (session / "actions.log").read_text(encoding="utf-8")
+    assert log == f"touch {marker}\nWrite notes.txt\n"
+    assert "secret-body" not in log
+    assert marker.exists() is False
+    assert (session / "event-engine.json").is_file()

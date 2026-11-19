@@ -11,6 +11,7 @@ SCRIPT = (
     ROOT
     / "libraries"
     / "experimental"
+    / "skills"
     / "event-engine"
     / "event_engine"
     / "handlers"
