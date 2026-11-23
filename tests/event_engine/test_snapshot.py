@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -42,6 +43,22 @@ def test_dump_and_load_keep_the_digest(tmp_path: Path) -> None:
     loaded = load_snapshot(path)
     assert loaded.digest == snapshot.digest
     assert loaded == snapshot
+
+
+def test_a_failed_rewrite_preserves_the_previous_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "snapshot.json"
+    path.write_text("previous", encoding="utf-8")
+
+    def fail_replace(source: Path, destination: Path) -> None:
+        raise OSError("simulated replace failure")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    with pytest.raises(OSError, match="simulated"):
+        dump_snapshot(_snapshot(), path)
+    assert path.read_text(encoding="utf-8") == "previous"
+    assert list(tmp_path.glob(".snapshot.json.*")) == []
 
 
 def test_two_rules_are_rejected() -> None:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -31,15 +33,29 @@ def render_snapshot(snapshot: Snapshot) -> str:
 
 
 def dump_snapshot(snapshot: Snapshot, path: Path) -> None:
-    """Write the snapshot."""
-    path.write_text(render_snapshot(snapshot), encoding="utf-8")
+    """Replace the snapshot atomically, preserving any previous file on failure."""
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(render_snapshot(snapshot))
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def load_snapshot(path: Path) -> Snapshot:
     """Read a snapshot file. A body that does not hash to ``digest`` is refused."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise SnapshotError("snapshot is not json") from exc
     if not isinstance(raw, dict) or set(raw) != {"digest", "handlers", "rules"}:
         raise SnapshotError("unknown snapshot field")

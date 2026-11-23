@@ -39,10 +39,10 @@ def _compile(argv: list[str]) -> int:
         handlers = _handlers(namespace.handler)
         text = namespace.rules.read_text(encoding="utf-8")
         snapshot = compile_rules(text, handlers)
+        dump_snapshot(snapshot, namespace.output)
     except (CompileError, OSError, ValueError) as exc:
         print(f"event-engine: {exc}", file=sys.stderr)
         return 1
-    dump_snapshot(snapshot, namespace.output)
     print(snapshot.digest)
     return 0
 

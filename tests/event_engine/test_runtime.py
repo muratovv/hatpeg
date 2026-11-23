@@ -148,6 +148,33 @@ time.sleep(2)
     assert elapsed < 1.5
 
 
+def test_a_missing_t_returns_127_without_a_traceback(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "missing"
+    snapshot = make_snapshot(rules=(), handlers={})
+    action = Action(display="missing", argv=(str(missing),), input={})
+
+    assert execute(snapshot, action, log_path=tmp_path / "session.log") == 127
+    captured = capfd.readouterr()
+    assert "cannot run missing" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_a_non_executable_t_returns_126_without_a_traceback(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    command = tmp_path / "command"
+    command.write_text("not executable", encoding="utf-8")
+    snapshot = make_snapshot(rules=(), handlers={})
+    action = Action(display="command", argv=(str(command),), input={})
+
+    assert execute(snapshot, action, log_path=tmp_path / "session.log") == 126
+    captured = capfd.readouterr()
+    assert "cannot run command" in captured.err
+    assert "Traceback" not in captured.err
+
+
 def test_empty_argv_does_not_spawn_t(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:

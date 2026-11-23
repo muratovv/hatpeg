@@ -11,8 +11,10 @@ from event_engine.contract import Action
 from event_engine.runtime import execute
 from event_engine.snapshot import Snapshot, SnapshotError, load_snapshot
 
-# The session directory is removed on exit, so the proof log lives outside it.
-_LOG = Path("/tmp/ai-hats-event-engine.log")
+
+def _log_path(cache: Path) -> Path:
+    """Keep the durable log beside, not inside, the removable session directory."""
+    return cache.with_name(f"{cache.name}-event-engine.log")
 
 
 def main() -> int:
@@ -46,7 +48,7 @@ def handle(payload: dict, *, cache: Path) -> None:
     execute(
         _snapshot(cache / "event-engine.json"),
         Action(display=_display(payload), argv=(), input=action_input),
-        log_path=_LOG,
+        log_path=_log_path(cache),
     )
 
 
