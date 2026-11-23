@@ -13,7 +13,7 @@ import yaml
 from ai_hats.env import ENV_LIBRARY_DIR, ENV_SESSION_CACHE_DIR
 from ai_hats.processing import Root, compose
 from ai_hats.session_artifacts import RunMode, SessionPolicy
-from ai_hats.session_plan import plan_session, probe_host
+from ai_hats.session_plan import plan_session, probe_host, run_build_hooks
 from ai_hats.surfaces.grok.hook_dispatcher import dispatch_hook
 from ai_hats.surfaces.grok.provider import GrokSurface
 from ai_hats.surfaces.plan import apply
@@ -54,6 +54,7 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
         host=probe_host(surface=GrokSurface(), cwd=ROOT),
     )
     apply(plan)
+    run_build_hooks(plan, layout=layout)
     manifest = json.loads((session / "hooks.json").read_text(encoding="utf-8"))
     assert set(manifest["hooks"]) == {"PreToolUse", "PostToolUse"}
     for rows in manifest["hooks"].values():

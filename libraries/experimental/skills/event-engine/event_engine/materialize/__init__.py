@@ -7,13 +7,14 @@ from pathlib import Path
 from types import ModuleType
 
 from event_engine.compile import compile_rules
+from event_engine.contract import Snapshot
 from event_engine.snapshot import make_snapshot, render_snapshot
 
 SURFACES = ("agy", "claude", "cline", "codex", "grok", "kimi", "opencode")
 
 
-def ruleset_for(surface: str, session: Path, skill_dir: Path, source: Path) -> str:
-    """Compile ``source`` when ``skill_dir`` is where ``surface`` will mirror it."""
+def snapshot_for(surface: str, session: Path, skill_dir: Path, source: Path) -> Snapshot:
+    """Compile ``source`` when ``skill_dir`` is where ``surface`` mirrored it."""
     mod = _module(surface)
     if not session.is_absolute() or not skill_dir.is_absolute():
         raise ValueError("session and skill dir must be absolute")
@@ -25,7 +26,12 @@ def ruleset_for(surface: str, session: Path, skill_dir: Path, source: Path) -> s
         {name: source / rel for name, rel in mapping.items()},
     )
     stored = {name: str(skill_dir / rel) for name, rel in mapping.items()}
-    return render_snapshot(make_snapshot(compiled.rules, stored))
+    return make_snapshot(compiled.rules, stored)
+
+
+def ruleset_for(surface: str, session: Path, skill_dir: Path, source: Path) -> str:
+    """Render the ruleset for the standalone materialize CLI."""
+    return render_snapshot(snapshot_for(surface, session, skill_dir, source))
 
 
 def _module(surface: str) -> ModuleType:

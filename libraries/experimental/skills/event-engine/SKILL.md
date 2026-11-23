@@ -11,4 +11,6 @@ license: MIT
 
 # Event engine
 
-The harness calls this engine on every PreToolUse and PostToolUse. The session ruleset decides which handlers run. Silence from the engine lets the harness perform the tool once.
+The build hook runs after `apply(plan)`: it finds the one composed skill carrying `rules.yaml` and `handlers.map`, compiles that skill against its mirror, and writes `session_root/event-engine.json`.
+
+The harness calls this engine on every PreToolUse and PostToolUse. Runtime only reads the snapshot; it never compiles on the first event. The session ruleset decides which handlers run. Silence from the engine lets the harness perform the tool once.
