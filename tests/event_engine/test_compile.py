@@ -14,7 +14,7 @@ sys.path.insert(0, str(ENGINE))
 from event_engine.compile import CompileError, compile_rules
 from event_engine.snapshot import dump_snapshot, load_snapshot
 
-EXAMPLE = ENGINE / "examples" / "session-log.yaml"
+EXAMPLE = ROOT / "libraries" / "experimental" / "skills" / "audit" / "rules.yaml"
 
 _SECOND_RULE = """\
   - on:

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -19,6 +22,7 @@ from ai_hats_observe.trace import ENV_SESSION_ID
 
 ROOT = Path(__file__).resolve().parents[2]
 LIBRARY = ROOT / "libraries" / "experimental"
+LOG = Path("/tmp/ai-hats-event-engine.log")
 
 
 def _expression() -> str:
@@ -56,14 +60,21 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
     for rows in manifest["hooks"].values():
         assert len(rows) == 1
         assert rows[0]["matcher"] == "*"
-        assert rows[0]["command"].endswith("hooks/engine.py")
+        assert rows[0]["command"].endswith("hooks/grok.py")
     for key, value in plan.env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv(ENV_SESSION_ID, session.name)
     assert plan.env[ENV_SESSION_CACHE_DIR] == str(session)
     assert Path(plan.env[ENV_LIBRARY_DIR]).is_dir()
 
+    snap = session / "event-engine.json"
+    assert snap.is_file()
+    bound = session / "skills" / "audit" / "handlers" / "session_log.py"
+    assert json.loads(snap.read_text(encoding="utf-8"))["handlers"]["session.log"] == str(bound)
+    written = snap.read_text(encoding="utf-8")
+
     marker = tmp_path / "should-not-run"
+    LOG.write_text("", encoding="utf-8")
     code = dispatch_hook(
         "PreToolUse",
         stdin=io.StringIO(
@@ -80,8 +91,26 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
     )
     assert code == 0
     assert capsys.readouterr().out == ""
-    log = (session / "actions.log").read_text(encoding="utf-8")
+    log = LOG.read_text(encoding="utf-8")
     assert log == f"touch {marker}\nWrite notes.txt\n"
     assert "secret-body" not in log
     assert marker.exists() is False
-    assert (session / "event-engine.json").is_file()
+    assert snap.read_text(encoding="utf-8") == written
+
+
+def test_a_missing_snapshot_is_not_written(tmp_path: Path) -> None:
+    engine = LIBRARY / "skills" / "event-engine" / "hooks" / "grok.py"
+    env = dict(os.environ)
+    env["AI_HATS_SESSION_CACHE_DIR"] = str(tmp_path)
+    proc = subprocess.run(
+        [sys.executable, str(engine)],
+        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "true"}}),
+        text=True,
+        capture_output=True,
+        timeout=30,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert "no snapshot" in proc.stderr
+    assert (tmp_path / "event-engine.json").exists() is False

@@ -1,8 +1,8 @@
 ---
 name: event-engine
 description: >-
-  Receive every harness event and run whatever the ruleset matches.
-  The harness still performs the tool.
+  Compile a rules skill and read harness events. The ruleset is not in this
+  skill: audit is one such skill, and a new flow is another skill.
 ai_hats:
   schema_version: 1
   type: skill

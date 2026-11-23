@@ -12,8 +12,7 @@ SCRIPT = (
     / "libraries"
     / "experimental"
     / "skills"
-    / "event-engine"
-    / "event_engine"
+    / "audit"
     / "handlers"
     / "session_log.py"
 )

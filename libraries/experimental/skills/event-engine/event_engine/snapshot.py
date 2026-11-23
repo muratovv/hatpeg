@@ -23,14 +23,16 @@ def make_snapshot(rules: tuple[Rule, ...], handlers: Mapping[str, str]) -> Snaps
     return Snapshot(rules=rules, handlers=stored, digest=digest)
 
 
-def dump_snapshot(snapshot: Snapshot, path: Path) -> None:
-    """Write the snapshot. The digest field is not part of the hashed body."""
+def render_snapshot(snapshot: Snapshot) -> str:
+    """The snapshot file's bytes. The digest field is not part of the hashed body."""
     payload = _body(snapshot.rules, snapshot.handlers)
     payload["digest"] = snapshot.digest
-    path.write_text(
-        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
-        encoding="utf-8",
-    )
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def dump_snapshot(snapshot: Snapshot, path: Path) -> None:
+    """Write the snapshot."""
+    path.write_text(render_snapshot(snapshot), encoding="utf-8")
 
 
 def load_snapshot(path: Path) -> Snapshot:
