@@ -21,7 +21,7 @@ from ai_hats_core.layout import ProjectLayout
 from ai_hats_observe.trace import ENV_SESSION_ID
 
 ROOT = Path(__file__).resolve().parents[2]
-LIBRARY = ROOT / "libraries" / "experimental"
+LIBRARY = ROOT / "libraries"
 
 
 def _expression() -> str:

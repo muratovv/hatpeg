@@ -26,7 +26,7 @@ from ai_hats_core.layout import ProjectLayout
 from ai_hats_observe.trace import ENV_SESSION_ID
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "experimental" / "skills" / "consent-engine"
+ENGINE = ROOT / "libraries" / "skills" / "consent-engine"
 sys.path.insert(0, str(ENGINE))
 
 from consentlib import (
@@ -43,7 +43,7 @@ _MAKE_DEPLOY = Operation(name="make.deploy", binary="make", args=("deploy",))
 
 def _expression() -> str:
     document = yaml.safe_load(
-        (ROOT / "libraries" / "experimental" / "consent-probe.yaml").read_text(encoding="utf-8")
+        (ROOT / "libraries" / "consent-probe.yaml").read_text(encoding="utf-8")
     )
     return document["expr"]
 
@@ -84,7 +84,7 @@ def _run(argv: list[str], env: dict[str, str], cwd: Path) -> subprocess.Complete
 
 def test_the_grok_plan_closes_push_and_deploy(tmp_path: Path, monkeypatch, capsys) -> None:
     layout = ProjectLayout(root=ROOT, base=ROOT / ".agent" / "ai-hats")
-    library = ROOT / "libraries" / "experimental"
+    library = ROOT / "libraries"
     composition = compose(
         _expression(),
         [Root(library)],

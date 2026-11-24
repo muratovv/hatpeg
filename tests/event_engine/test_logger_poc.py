@@ -9,9 +9,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "experimental" / "skills" / "event-engine"
+ENGINE = ROOT / "libraries" / "skills" / "event-engine"
 BIN = ENGINE / "bin" / "event-engine"
-AUDIT = ROOT / "libraries" / "experimental" / "skills" / "audit"
+AUDIT = ROOT / "libraries" / "skills" / "audit"
 EXAMPLE = AUDIT / "rules.yaml"
 LOGGER = AUDIT / "handlers" / "session_log.py"
 PY = sys.executable

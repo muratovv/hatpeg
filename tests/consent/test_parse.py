@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "experimental" / "skills" / "consent-engine"
+ENGINE = ROOT / "libraries" / "skills" / "consent-engine"
 sys.path.insert(0, str(ENGINE))
 
 import pytest

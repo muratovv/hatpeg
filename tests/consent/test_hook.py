@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "libraries" / "experimental" / "skills" / "consent-engine" / "hooks" / "hook.py"
+HOOK = ROOT / "libraries" / "skills" / "consent-engine" / "hooks" / "hook.py"
 RULE = (ROOT / "tests" / "probe" / "rules" / "consent-probe" / "rule.md").read_text(
     encoding="utf-8"
 )

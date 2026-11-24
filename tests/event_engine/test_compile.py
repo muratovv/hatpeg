@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "experimental" / "skills" / "event-engine"
+ENGINE = ROOT / "libraries" / "skills" / "event-engine"
 sys.path.insert(0, str(ENGINE))
 
 from event_engine.compile import CompileError, compile_rules
 from event_engine.snapshot import dump_snapshot, load_snapshot
 
-EXAMPLE = ROOT / "libraries" / "experimental" / "skills" / "audit" / "rules.yaml"
+EXAMPLE = ROOT / "libraries" / "skills" / "audit" / "rules.yaml"
 
 _SECOND_RULE = """\
   - on:

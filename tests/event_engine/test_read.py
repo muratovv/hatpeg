@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "experimental" / "skills" / "event-engine"
-LOGGER = ROOT / "libraries" / "experimental" / "skills" / "audit" / "handlers" / "session_log.py"
+ENGINE = ROOT / "libraries" / "skills" / "event-engine"
+LOGGER = ROOT / "libraries" / "skills" / "audit" / "handlers" / "session_log.py"
 sys.path.insert(0, str(ENGINE))
 
 from event_engine.contract import Rule, Step
