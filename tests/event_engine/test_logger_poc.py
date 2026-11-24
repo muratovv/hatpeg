@@ -9,10 +9,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "experimental" / "event-engine"
+ENGINE = ROOT / "libraries" / "experimental" / "skills" / "event-engine"
 BIN = ENGINE / "bin" / "event-engine"
-EXAMPLE = ENGINE / "examples" / "session-log.yaml"
-LOGGER = ENGINE / "event_engine" / "handlers" / "session_log.py"
+AUDIT = ROOT / "libraries" / "experimental" / "skills" / "audit"
+EXAMPLE = AUDIT / "rules.yaml"
+LOGGER = AUDIT / "handlers" / "session_log.py"
 PY = sys.executable
 
 _COUNTER = "import pathlib,sys; p=pathlib.Path(sys.argv[1]); n=int(p.read_text()) if p.exists() else 0; p.write_text(str(n+1)); print('T-RAN')"

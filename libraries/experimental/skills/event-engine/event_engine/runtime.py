@@ -22,8 +22,14 @@ def execute(snapshot: Snapshot, action: Action, *, log_path: Path) -> int:
 
 
 def _run_t(action: Action) -> int:
-    """Run T and return its exit code."""
-    completed = subprocess.run(action.argv, check=False)
+    """Run T. Empty argv means the caller performs T after this returns."""
+    if not action.argv:
+        return 0
+    try:
+        completed = subprocess.run(action.argv, check=False)
+    except OSError as exc:
+        print(f"event-engine: cannot run {action.display}: {exc}", file=sys.stderr)
+        return 127 if isinstance(exc, FileNotFoundError) else 126
     return completed.returncode
 
 

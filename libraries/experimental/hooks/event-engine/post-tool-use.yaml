@@ -1,0 +1,6 @@
+schema_version: 1
+type: hook
+kind: runtime
+at: PostToolUse
+matcher: "*"
+run: ../../skills/event-engine/hooks/grok.py

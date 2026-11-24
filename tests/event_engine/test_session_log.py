@@ -11,8 +11,8 @@ SCRIPT = (
     ROOT
     / "libraries"
     / "experimental"
-    / "event-engine"
-    / "event_engine"
+    / "skills"
+    / "audit"
     / "handlers"
     / "session_log.py"
 )
@@ -37,8 +37,19 @@ def test_each_call_appends_one_line(tmp_path: Path) -> None:
     log = tmp_path / "session.log"
     assert _run("hello", str(log)).returncode == 0
     assert log.read_bytes() == b"hello\n"
+    assert log.stat().st_mode & 0o777 == 0o600
     assert _run("hello", str(log)).returncode == 0
     assert log.read_bytes() == b"hello\nhello\n"
+
+
+def test_a_symlink_is_not_followed(tmp_path: Path) -> None:
+    target = tmp_path / "target.log"
+    target.write_text("keep\n", encoding="utf-8")
+    log = tmp_path / "session.log"
+    log.symlink_to(target)
+
+    assert _run("overwrite", str(log)).returncode == 1
+    assert target.read_text(encoding="utf-8") == "keep\n"
 
 
 def test_newlines_and_returns_become_one_line(tmp_path: Path) -> None:

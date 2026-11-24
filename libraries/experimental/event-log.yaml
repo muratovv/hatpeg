@@ -1,0 +1,8 @@
+schema_version: 1
+type: composite
+expr: >-
+  skills::event-engine
+  + skills::audit
+  + hooks::event-engine::materialize
+  + hooks::event-engine::pre-tool-use
+  + hooks::event-engine::post-tool-use

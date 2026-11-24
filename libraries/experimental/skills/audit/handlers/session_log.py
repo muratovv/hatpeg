@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
 
 
 def main() -> int:
@@ -16,8 +15,11 @@ def main() -> int:
     if not raw:
         return 1
     display = sys.argv[1].replace("\n", " ").replace("\r", " ")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
     try:
-        with Path(raw).open("a", encoding="utf-8") as handle:
+        descriptor = os.open(raw, flags, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o600)
             handle.write(display + "\n")
     except OSError:
         return 1

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -23,21 +25,37 @@ def make_snapshot(rules: tuple[Rule, ...], handlers: Mapping[str, str]) -> Snaps
     return Snapshot(rules=rules, handlers=stored, digest=digest)
 
 
-def dump_snapshot(snapshot: Snapshot, path: Path) -> None:
-    """Write the snapshot. The digest field is not part of the hashed body."""
+def render_snapshot(snapshot: Snapshot) -> str:
+    """The snapshot file's bytes. The digest field is not part of the hashed body."""
     payload = _body(snapshot.rules, snapshot.handlers)
     payload["digest"] = snapshot.digest
-    path.write_text(
-        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
-        encoding="utf-8",
-    )
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def dump_snapshot(snapshot: Snapshot, path: Path) -> None:
+    """Replace the snapshot atomically, preserving any previous file on failure."""
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(render_snapshot(snapshot))
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def load_snapshot(path: Path) -> Snapshot:
     """Read a snapshot file. A body that does not hash to ``digest`` is refused."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise SnapshotError("snapshot is not json") from exc
     if not isinstance(raw, dict) or set(raw) != {"digest", "handlers", "rules"}:
         raise SnapshotError("unknown snapshot field")
