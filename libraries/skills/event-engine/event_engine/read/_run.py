@@ -12,9 +12,28 @@ from event_engine.runtime import execute
 from event_engine.snapshot import Snapshot, SnapshotError, load_snapshot
 
 
-def _log_path(cache: Path) -> Path:
-    """Keep the durable log beside, not inside, the removable session directory."""
-    return cache.with_name(f"{cache.name}-event-engine.log")
+def _identity(cache: Path) -> dict[str, object]:
+    """Read and cross-check the canonical identity without importing ai-hats."""
+    raw = os.environ.get("AI_HATS_SESSION_IDENTITY", "")
+    if not raw:
+        raise ValueError("no session identity")
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get("v") != 1:
+        raise ValueError("invalid session identity")
+    session_id = data.get("id")
+    session_dir = Path(str(data.get("session_dir", "")))
+    if not session_id or session_id != os.environ.get("AI_HATS_SESSION_ID"):
+        raise ValueError("session identity id mismatch")
+    if not session_dir.is_absolute() or not session_dir.is_dir():
+        raise ValueError("session artifact dir is not available")
+    recorded_cache = Path(str(data.get("session_cache_dir", "")))
+    if recorded_cache.resolve() != cache.resolve():
+        raise ValueError("session identity cache mismatch")
+    return data
+
+
+def _log_path(identity: dict[str, object]) -> Path:
+    return Path(str(identity["session_dir"])) / "tool-events.jsonl"
 
 
 def main() -> int:
@@ -33,22 +52,28 @@ def main() -> int:
         return 0
     try:
         handle(payload, cache=Path(cache))
-    except (OSError, SnapshotError) as exc:
+    except (OSError, SnapshotError, TypeError, ValueError) as exc:
         print(f"event-engine: {exc}", file=sys.stderr)
     return 0
 
 
 def handle(payload: dict, *, cache: Path) -> None:
     """Apply the ruleset to one harness event. The caller still performs the tool."""
-    tool_input = payload.get("tool_input")
-    action_input: dict[str, object] = dict(tool_input) if isinstance(tool_input, dict) else {}
-    event = payload.get("hook_event_name")
-    if isinstance(event, str) and event:
-        action_input["event"] = event
+    snapshot = _snapshot(cache / "event-engine.json")
+    identity = _identity(cache)
+    action_input = {
+        "hook": payload,
+        "session": {
+            "id": identity["id"],
+            "role": identity.get("role"),
+            "provider": identity.get("provider"),
+            "cache_dir": str(cache),
+        },
+    }
     execute(
-        _snapshot(cache / "event-engine.json"),
+        snapshot,
         Action(display=_display(payload), argv=(), input=action_input),
-        log_path=_log_path(cache),
+        log_path=_log_path(identity),
     )
 
 

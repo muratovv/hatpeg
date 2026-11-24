@@ -52,7 +52,7 @@ def test_session_log_compiles_to_a_stable_snapshot(tmp_path: Path) -> None:
     assert first.rules[0].match_all is True
     assert first.rules[0].policy == "fail_open"
     assert step.run == "session.log"
-    assert step.args == ("{{ action.display }}",)
+    assert step.args == ("{{ action.display }}", "{{ input }}", "--payload", "metadata")
     assert step.timeout_ms == 100
     assert dict(first.handlers) == {"session.log": str(handler.resolve())}
 
@@ -77,7 +77,7 @@ def test_a_bare_timeout_is_rejected(tmp_path: Path) -> None:
 
 
 def test_an_unknown_placeholder_is_rejected(tmp_path: Path) -> None:
-    text = _text().replace("{{ action.display }}", "{{ input }}", 1)
+    text = _text().replace("{{ action.display }}", "{{ input.secret }}", 1)
     with pytest.raises(CompileError):
         compile_rules(text, {"session.log": _handler(tmp_path)})
 

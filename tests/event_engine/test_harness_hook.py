@@ -35,6 +35,7 @@ def _payload(event: str, tool: str, tool_input: dict) -> str:
             "hook_event_name": event,
             "toolName": tool,
             "toolInput": tool_input,
+            "toolUseId": "call-1",
             "cwd": "work",
         }
     )
@@ -60,7 +61,7 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
     for rows in manifest["hooks"].values():
         assert len(rows) == 1
         assert rows[0]["matcher"] == "*"
-        assert rows[0]["command"].endswith("hooks/grok.py")
+        assert rows[0]["command"].endswith("hooks/tool.py")
     for key, value in plan.env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv(ENV_SESSION_ID, session.name)
@@ -73,8 +74,23 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
     assert json.loads(snap.read_text(encoding="utf-8"))["handlers"]["session.log"] == str(bound)
     written = snap.read_text(encoding="utf-8")
 
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    monkeypatch.setenv(
+        "AI_HATS_SESSION_IDENTITY",
+        json.dumps(
+            {
+                "v": 1,
+                "id": session.name,
+                "role": "maintainer",
+                "provider": "grok",
+                "session_dir": str(artifacts),
+                "session_cache_dir": str(session),
+            }
+        ),
+    )
     marker = tmp_path / "should-not-run"
-    log_path = session.with_name(f"{session.name}-event-engine.log")
+    log_path = artifacts / "tool-events.jsonl"
     assert not log_path.exists()
     code = dispatch_hook(
         "PreToolUse",
@@ -93,14 +109,20 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
     assert code == 0
     assert capsys.readouterr().out == ""
     log = log_path.read_text(encoding="utf-8")
-    assert log == f"touch {marker}\nWrite notes.txt\n"
+    pre, post = [json.loads(line) for line in log.splitlines()]
+    assert pre["display"] == f"touch {marker}"
+    assert post["display"] == "Write notes.txt"
+    assert pre["event"] == "PreToolUse"
+    assert post["event"] == "PostToolUse"
+    assert post["duration_status"] == "ok"
+    assert type(post["duration_ms"]) is int
     assert "secret-body" not in log
     assert marker.exists() is False
     assert snap.read_text(encoding="utf-8") == written
 
 
 def test_a_missing_snapshot_is_not_written(tmp_path: Path) -> None:
-    engine = LIBRARY / "skills" / "event-engine" / "hooks" / "grok.py"
+    engine = LIBRARY / "skills" / "event-engine" / "hooks" / "tool.py"
     env = dict(os.environ)
     env["AI_HATS_SESSION_CACHE_DIR"] = str(tmp_path)
     proc = subprocess.run(
@@ -118,7 +140,7 @@ def test_a_missing_snapshot_is_not_written(tmp_path: Path) -> None:
 
 
 def test_an_invalid_utf8_snapshot_fails_open(tmp_path: Path) -> None:
-    engine = LIBRARY / "skills" / "event-engine" / "hooks" / "grok.py"
+    engine = LIBRARY / "skills" / "event-engine" / "hooks" / "tool.py"
     (tmp_path / "event-engine.json").write_bytes(b"\xff")
     env = dict(os.environ)
     env["AI_HATS_SESSION_CACHE_DIR"] = str(tmp_path)

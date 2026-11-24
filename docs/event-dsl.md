@@ -413,14 +413,18 @@ rules:
     policy: fail_open
     steps:
       - run: session.log
-        args: ["{{ action.display }}"]
+        args: ["{{ action.display }}", "{{ input }}", --payload, metadata]
         timeout: 100ms
 ```
 
-`session.log` — именованный adapter handler, который знает путь к логу текущей сессии
-и добавляет одну запись для каждого действия, прошедшего через adapter. В POC пишется
-только display action, не raw input. `fail_open` не позволяет сломанному логгеру
-блокировать исходное действие.
+`session.log` — именованный adapter handler, который пишет одну `tool-events/v1` JSONL
+запись для каждого normalized payload, прошедшего через adapter. По умолчанию артефакт —
+`<session_dir>/tool-events.jsonl`; YAML `--output` и launch env
+`AI_HATS_TOOL_EVENTS_LOG_PATH` могут переопределить путь, причём env имеет приоритет.
+Metadata mode не пишет raw input/response; full mode включается только явно через
+`--payload full` или `AI_HATS_TOOL_EVENTS_PAYLOAD=full`. PostToolUse содержит monotonic
+pre→post duration при достоверной correlation по provider call id. `fail_open` не позволяет
+сломанному логгеру блокировать исходное действие.
 
 ### Consent gate и защищённое действие
 

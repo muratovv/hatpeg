@@ -18,6 +18,7 @@ class CompileError(Exception):
 
 _TIMEOUT = re.compile(r"^([1-9][0-9]*)(ms|s|m)$")
 _DISPLAY = re.compile(r"^\{\{\s*action\.display\s*\}\}$")
+_INPUT = re.compile(r"^\{\{\s*input\s*\}\}$")
 _UNIT_MS = {"ms": 1, "s": 1000, "m": 60000}
 _RULE_KEYS = frozenset({"on", "policy", "steps"})
 _STEP_KEYS = frozenset({"run", "args", "timeout"})
@@ -100,7 +101,7 @@ def _args(raw: object) -> tuple[str, ...]:
     if not isinstance(raw, list) or not all(isinstance(arg, str) for arg in raw):
         raise CompileError("args must be a list of strings")
     for arg in raw:
-        if "{{" in arg and _DISPLAY.fullmatch(arg) is None:
+        if "{{" in arg and _DISPLAY.fullmatch(arg) is None and _INPUT.fullmatch(arg) is None:
             raise CompileError("unsupported placeholder")
     return tuple(raw)
 

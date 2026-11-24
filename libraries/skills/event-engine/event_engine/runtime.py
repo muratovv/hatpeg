@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import signal
@@ -12,6 +13,7 @@ from pathlib import Path
 from event_engine.contract import Action, Snapshot, Step
 
 _DISPLAY = re.compile(r"^\{\{\s*action\.display\s*\}\}$")
+_INPUT = re.compile(r"^\{\{\s*input\s*\}\}$")
 
 
 def execute(snapshot: Snapshot, action: Action, *, log_path: Path) -> int:
@@ -69,6 +71,10 @@ def _argv(step: Step, snapshot: Snapshot, action: Action) -> list[str] | None:
     for arg in step.args:
         if _DISPLAY.fullmatch(arg):
             args.append(action.display)
+        elif _INPUT.fullmatch(arg):
+            args.append(
+                json.dumps(action.input, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            )
         elif "{{" in arg:
             return None
         else:

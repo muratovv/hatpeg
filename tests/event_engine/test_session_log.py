@@ -1,73 +1,193 @@
-"""session.log appends one sanitized display line per call."""
+"""The audit handler writes versioned, isolated JSONL tool events."""
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
+import json
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = (
-    ROOT
-    / "libraries"
-    / "skills"
-    / "audit"
-    / "handlers"
-    / "session_log.py"
-)
+SCRIPT = ROOT / "libraries" / "skills" / "audit" / "handlers" / "session_log.py"
 
 
-def _run(display: str, log: str | None) -> subprocess.CompletedProcess[str]:
+def _input(
+    tmp_path: Path,
+    event: str = "PreToolUse",
+    call_id: str | None = "call-1",
+    secret: str = "secret-body",
+) -> dict:
+    cache = tmp_path / "cache"
+    cache.mkdir(exist_ok=True)
+    hook = {
+        "hook_event_name": event,
+        "tool_name": "Write",
+        "tool_input": {"file_path": "notes.txt", "content": secret},
+        "cwd": "work",
+    }
+    if call_id is not None:
+        hook["tool_use_id"] = call_id
+    return {
+        "hook": hook,
+        "session": {"id": "session-1", "role": "maintainer", "provider": "grok", "cache_dir": str(cache)},
+    }
+
+
+def _run(
+    display: str,
+    data: dict,
+    log: Path,
+    *extra: str,
+    env_extra: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
-    if log is None:
-        env.pop("SESSION_LOG", None)
-    else:
-        env["SESSION_LOG"] = log
+    env["SESSION_LOG"] = str(log)
+    env.pop("AI_HATS_TOOL_EVENTS_LOG_PATH", None)
+    env.pop("AI_HATS_TOOL_EVENTS_PAYLOAD", None)
+    if env_extra:
+        env.update(env_extra)
     return subprocess.run(
-        [str(SCRIPT), display],
+        [str(SCRIPT), display, json.dumps(data), *extra],
         env=env,
         capture_output=True,
         text=True,
+        timeout=30,
         check=False,
     )
 
 
-def test_each_call_appends_one_line(tmp_path: Path) -> None:
-    log = tmp_path / "session.log"
-    assert _run("hello", str(log)).returncode == 0
-    assert log.read_bytes() == b"hello\n"
+def _events(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_metadata_pre_post_events_include_a_correlated_duration(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+    assert _run("Write\nnotes", _input(tmp_path), log).returncode == 0
+    assert _run("Write\nnotes", _input(tmp_path, "PostToolUse"), log).returncode == 0
+
+    pre, post = _events(log)
+    assert pre["v"] == post["v"] == "tool-events/v1"
+    assert pre["event"] == "PreToolUse"
+    assert post["event"] == "PostToolUse"
+    assert pre["display"] == "Write\nnotes"
+    assert pre["session_id"] == post["session_id"] == "session-1"
+    assert pre["role"] == post["role"] == "maintainer"
+    assert pre["call_id"] == post["call_id"] == "call-1"
+    assert post["duration_status"] == "ok"
+    assert post["duration_basis"] == "pre_post_handler_monotonic"
+    assert type(post["duration_ms"]) is int and post["duration_ms"] >= 0
+    assert "secret-body" not in log.read_text(encoding="utf-8")
     assert log.stat().st_mode & 0o777 == 0o600
-    assert _run("hello", str(log)).returncode == 0
-    assert log.read_bytes() == b"hello\nhello\n"
 
 
-def test_a_symlink_is_not_followed(tmp_path: Path) -> None:
-    target = tmp_path / "target.log"
-    target.write_text("keep\n", encoding="utf-8")
-    log = tmp_path / "session.log"
-    log.symlink_to(target)
-
-    assert _run("overwrite", str(log)).returncode == 1
-    assert target.read_text(encoding="utf-8") == "keep\n"
-
-
-def test_newlines_and_returns_become_one_line(tmp_path: Path) -> None:
-    log = tmp_path / "session.log"
-    assert _run("a\nb\rc", str(log)).returncode == 0
-    body = log.read_bytes()
-    assert body == b"a b c\n"
-    assert body.count(b"\n") == 1
+def test_missing_call_id_and_missing_pre_have_explicit_duration_status(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+    assert _run("one", _input(tmp_path, "PostToolUse", None), log).returncode == 0
+    assert _run("two", _input(tmp_path, "PostToolUse", "no-pre"), log).returncode == 0
+    missing_id, missing_pre = _events(log)
+    assert missing_id["duration_ms"] is None
+    assert missing_id["duration_status"] == "missing_call_id"
+    assert missing_pre["duration_ms"] is None
+    assert missing_pre["duration_status"] == "missing_pre"
 
 
-def test_missing_session_log_exits_without_creating_a_file(tmp_path: Path) -> None:
-    log = tmp_path / "session.log"
-    result = _run("hello", None)
+def test_duplicate_pre_and_duplicate_post_are_not_guessed(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+    _run("one", _input(tmp_path), log)
+    _run("two", _input(tmp_path), log)
+    _run("post", _input(tmp_path, "PostToolUse"), log)
+    assert _events(log)[-1]["duration_status"] == "ambiguous"
+
+    other = tmp_path / "other.jsonl"
+    _run("pre", _input(tmp_path, call_id="other"), other)
+    _run("post", _input(tmp_path, "PostToolUse", "other"), other)
+    _run("post", _input(tmp_path, "PostToolUse", "other"), other)
+    assert _events(other)[-1]["duration_status"] == "duplicate_post"
+
+
+def test_a_contended_state_lock_returns_a_null_duration(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+    data = _input(tmp_path)
+    _run("pre", data, log)
+    session_id = "session-1"
+    call_id = "call-1"
+    digest = hashlib.sha256(f"{session_id}\0{call_id}".encode()).hexdigest()
+    lock_path = tmp_path / "cache" / "tool-events-state" / f"{digest}.lock"
+    descriptor = os.open(lock_path, os.O_RDWR)
+    fcntl.flock(descriptor, fcntl.LOCK_EX)
+    try:
+        result = _run("post", _input(tmp_path, "PostToolUse"), log)
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+    assert result.returncode == 0
+    post = _events(log)[-1]
+    assert post["duration_ms"] is None
+    assert post["duration_status"] == "contended"
+
+
+def test_full_payload_is_opt_in_and_environment_overrides_yaml(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+    result = _run(
+        "Write notes",
+        _input(tmp_path),
+        log,
+        "--payload",
+        "metadata",
+        env_extra={"AI_HATS_TOOL_EVENTS_PAYLOAD": "full"},
+    )
+    assert result.returncode == 0
+    record = _events(log)[0]
+    assert record["tool_input"]["content"] == "secret-body"
+
+
+def test_output_environment_overrides_yaml_and_keeps_sessions_separate(tmp_path: Path) -> None:
+    default = tmp_path / "default.jsonl"
+    yaml_path = tmp_path / "yaml-session-1.jsonl"
+    env_path = tmp_path / "env-session-1.jsonl"
+    result = _run(
+        "event",
+        _input(tmp_path),
+        default,
+        "--output",
+        str(tmp_path / "yaml-{session_id}.jsonl"),
+        env_extra={"AI_HATS_TOOL_EVENTS_LOG_PATH": str(tmp_path / "env-{session_id}.jsonl")},
+    )
+    assert result.returncode == 0
+    assert env_path.is_file()
+    assert not yaml_path.exists()
+    assert not default.exists()
+
+
+def test_a_static_custom_output_is_rejected(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+    result = _run("event", _input(tmp_path), log, "--output", str(tmp_path / "shared.jsonl"))
     assert result.returncode == 1
+    assert "session_id" in result.stderr
     assert not log.exists()
 
 
-def test_empty_display_writes_a_newline(tmp_path: Path) -> None:
-    log = tmp_path / "session.log"
-    result = _run("", str(log))
-    assert result.returncode == 0
-    assert log.read_bytes() == b"\n"
+def test_a_symlink_is_not_followed(tmp_path: Path) -> None:
+    target = tmp_path / "target.jsonl"
+    target.write_text("keep\n", encoding="utf-8")
+    log = tmp_path / "events.jsonl"
+    log.symlink_to(target)
+
+    assert _run("event", _input(tmp_path), log).returncode == 1
+    assert target.read_text(encoding="utf-8") == "keep\n"
+
+
+def test_concurrent_appends_are_whole_json_lines(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+
+    def write(index: int) -> int:
+        return _run(f"event-{index}", _input(tmp_path, call_id=f"call-{index}"), log).returncode
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert set(pool.map(write, range(24))) == {0}
+    events = _events(log)
+    assert len(events) == 24
+    assert {event["display"] for event in events} == {f"event-{index}" for index in range(24)}

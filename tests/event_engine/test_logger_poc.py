@@ -27,7 +27,21 @@ _ORDER = (
 )
 
 
+def _event_input(secret: str = "TOPSECRET") -> dict:
+    return {
+        "hook": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"secret": secret},
+        },
+        "session": {"id": "poc", "cache_dir": "/unused"},
+    }
+
+
 def _run(bin_args: list[str]) -> subprocess.CompletedProcess[str]:
+    if bin_args[0] == "run" and "--input" not in bin_args:
+        split = bin_args.index("--")
+        bin_args = [*bin_args[:split], "--input", json.dumps(_event_input()), *bin_args[split:]]
     return subprocess.run(
         [PY, str(BIN), *bin_args],
         check=False,
@@ -71,7 +85,7 @@ def test_logger_records_display_once_and_hides_session_log(tmp_path: Path) -> No
     assert proc.returncode == 0, proc.stderr
     assert "T-RAN" in proc.stdout
     assert "SESSION_LOG=" not in proc.stdout
-    assert log.read_text(encoding="utf-8") == shlex.join(command) + "\n"
+    assert json.loads(log.read_text(encoding="utf-8"))["display"] == shlex.join(command)
     assert marker.read_text(encoding="utf-8") == "1"
 
 
@@ -88,7 +102,7 @@ def test_run_still_logs_after_the_yaml_source_is_gone(tmp_path: Path) -> None:
     command = _counter(marker)
     proc = _run(["run", "--snapshot", str(snapshot), "--log", str(log), "--", *command])
     assert proc.returncode == 0, proc.stderr
-    assert log.read_text(encoding="utf-8") == shlex.join(command) + "\n"
+    assert json.loads(log.read_text(encoding="utf-8"))["display"] == shlex.join(command)
     assert marker.read_text(encoding="utf-8") == "1"
 
 
@@ -107,14 +121,14 @@ def test_raw_input_is_not_written_to_the_log(tmp_path: Path) -> None:
             "--log",
             str(log),
             "--input",
-            json.dumps({"secret": "TOPSECRET"}),
+            json.dumps(_event_input()),
             "--",
             *command,
         ]
     )
     assert proc.returncode == 0, proc.stderr
     text = log.read_text(encoding="utf-8")
-    assert shlex.join(command) in text
+    assert json.loads(text)["display"] == shlex.join(command)
     assert "TOPSECRET" not in text
 
 

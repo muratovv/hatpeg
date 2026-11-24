@@ -3,4 +3,4 @@ type: hook
 kind: runtime
 at: PostToolUse
 matcher: "*"
-run: ../../skills/event-engine/hooks/grok.py
+run: ../../skills/event-engine/hooks/tool.py

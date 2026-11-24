@@ -1,9 +1,13 @@
-"""Runtime hook logs are durable and isolated between sessions."""
+"""Runtime hooks write isolated JSONL files in canonical session artifacts."""
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "libraries" / "skills" / "event-engine"
@@ -22,7 +26,13 @@ def _cache(path: Path) -> Path:
             Rule(
                 match_all=True,
                 policy="fail_open",
-                steps=(Step(run="session.log", args=("{{ action.display }}",), timeout_ms=100),),
+                steps=(
+                    Step(
+                        run="session.log",
+                        args=("{{ action.display }}", "{{ input }}", "--payload", "metadata"),
+                        timeout_ms=100,
+                    ),
+                ),
             ),
         ),
         handlers={"session.log": str(LOGGER)},
@@ -31,16 +41,70 @@ def _cache(path: Path) -> Path:
     return path
 
 
-def test_two_sessions_write_separate_durable_logs(tmp_path: Path) -> None:
+def _activate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, cache: Path
+) -> Path:
+    artifacts = tmp_path / f"{name}-artifacts"
+    artifacts.mkdir()
+    monkeypatch.setenv("AI_HATS_SESSION_ID", name)
+    monkeypatch.setenv("AI_HATS_SESSION_CACHE_DIR", str(cache))
+    monkeypatch.setenv(
+        "AI_HATS_SESSION_IDENTITY",
+        json.dumps(
+            {
+                "v": 1,
+                "id": name,
+                "role": "maintainer",
+                "provider": "grok",
+                "session_dir": str(artifacts),
+                "session_cache_dir": str(cache),
+            }
+        ),
+    )
+    return artifacts
+
+
+def test_two_sessions_write_separate_canonical_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first = _cache(tmp_path / "first")
     second = _cache(tmp_path / "second")
 
-    handle({"tool_name": "Bash", "tool_input": {"command": "first-command"}}, cache=first)
-    handle({"tool_name": "Bash", "tool_input": {"command": "second-command"}}, cache=second)
+    first_artifacts = _activate(monkeypatch, tmp_path, "first", first)
+    handle(
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "first-command"}},
+        cache=first,
+    )
+    second_artifacts = _activate(monkeypatch, tmp_path, "second", second)
+    handle(
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "second-command"}},
+        cache=second,
+    )
 
-    first_log = tmp_path / "first-event-engine.log"
-    second_log = tmp_path / "second-event-engine.log"
-    assert first_log.read_text(encoding="utf-8") == "first-command\n"
-    assert second_log.read_text(encoding="utf-8") == "second-command\n"
+    first_log = first_artifacts / "tool-events.jsonl"
+    second_log = second_artifacts / "tool-events.jsonl"
+    first_event = json.loads(first_log.read_text(encoding="utf-8"))
+    second_event = json.loads(second_log.read_text(encoding="utf-8"))
+    assert first_event["display"] == "first-command"
+    assert second_event["display"] == "second-command"
+    assert first_event["session_id"] == "first"
+    assert second_event["session_id"] == "second"
     assert first_log.stat().st_mode & 0o777 == 0o600
     assert second_log.stat().st_mode & 0o777 == 0o600
+
+
+def test_an_identity_cache_mismatch_does_not_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = _cache(tmp_path / "cache")
+    artifacts = _activate(monkeypatch, tmp_path, "session", cache)
+    identity = json.loads(os.environ["AI_HATS_SESSION_IDENTITY"])
+    identity["session_cache_dir"] = str(tmp_path / "other")
+    monkeypatch.setenv("AI_HATS_SESSION_IDENTITY", json.dumps(identity))
+
+    with pytest.raises(ValueError, match="cache mismatch"):
+        handle(
+            {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}},
+            cache=cache,
+        )
+    assert not (artifacts / "tool-events.jsonl").exists()
