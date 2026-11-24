@@ -1,0 +1,8 @@
+rules:
+  - on:
+      - match: "*"
+    policy: fail_open
+    steps:
+      - run: session.log
+        args: ["{{ action.display }}"]
+        timeout: 100ms
