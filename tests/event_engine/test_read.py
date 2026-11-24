@@ -81,14 +81,14 @@ def test_two_sessions_write_separate_canonical_logs(
         cache=second,
     )
 
-    first_log = first_artifacts / "tool-events.jsonl"
-    second_log = second_artifacts / "tool-events.jsonl"
+    first_log = first_artifacts / "audit-events.jsonl"
+    second_log = second_artifacts / "audit-events.jsonl"
     first_event = json.loads(first_log.read_text(encoding="utf-8"))
     second_event = json.loads(second_log.read_text(encoding="utf-8"))
     assert first_event["display"] == "first-command"
     assert second_event["display"] == "second-command"
-    assert first_event["session_id"] == "first"
-    assert second_event["session_id"] == "second"
+    assert first_event["session"]["id"] == "first"
+    assert second_event["session"]["id"] == "second"
     assert first_log.stat().st_mode & 0o777 == 0o600
     assert second_log.stat().st_mode & 0o777 == 0o600
 
@@ -107,4 +107,4 @@ def test_an_identity_cache_mismatch_does_not_write(
             {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}},
             cache=cache,
         )
-    assert not (artifacts / "tool-events.jsonl").exists()
+    assert not (artifacts / "audit-events.jsonl").exists()

@@ -14,8 +14,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-_ENV_OUTPUT = "AI_HATS_TOOL_EVENTS_LOG_PATH"
-_ENV_PAYLOAD = "AI_HATS_TOOL_EVENTS_PAYLOAD"
+_ENV_OUTPUT = "AI_HATS_AUDIT_EVENTS_LOG_PATH"
+_ENV_PAYLOAD = "AI_HATS_AUDIT_EVENTS_PAYLOAD"
 _BASIS = "pre_post_handler_monotonic"
 _CALL_IDS = ("tool_use_id", "toolUseId", "tool_call_id")
 
@@ -81,23 +81,26 @@ def _record(hook: dict, session: dict, display: str, mode: str) -> dict[str, obj
         raise ValueError("missing tool name")
     if not isinstance(session_id, str) or not session_id or "/" in session_id:
         raise ValueError("invalid session id")
+    session_record: dict[str, object] = {"id": session_id}
+    for key in ("role", "provider"):
+        value = session.get(key)
+        if isinstance(value, str) and value:
+            session_record[key] = value
+    agent = hook.get("agent")
+    if isinstance(agent, str) and agent:
+        session_record["agent"] = agent
     record: dict[str, object] = {
-        "v": "tool-events/v1",
+        "v": "audit-events/v1",
         "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-        "session_id": session_id,
+        "session": session_record,
         "event": event,
         "tool": tool,
         "display": display,
         "source": "event-engine",
     }
-    for source_key, target in (("role", "role"), ("provider", "provider")):
-        value = session.get(source_key)
-        if isinstance(value, str) and value:
-            record[target] = value
-    for key in ("cwd", "agent"):
-        value = hook.get(key)
-        if isinstance(value, str) and value:
-            record[key] = value
+    cwd = hook.get("cwd")
+    if isinstance(cwd, str) and cwd:
+        record["cwd"] = cwd
     native = hook.get("native")
     if isinstance(native, dict):
         native_tool = native.get("toolName") or native.get("tool_name")
@@ -116,7 +119,7 @@ def _record(hook: dict, session: dict, display: str, mode: str) -> dict[str, obj
 def _state_path(session: dict, call_id: str) -> Path:
     session_id = str(session["id"])
     cache = Path(str(session["cache_dir"]))
-    directory = cache / "tool-events-state"
+    directory = cache / "audit-events-state"
     directory.mkdir(mode=0o700, exist_ok=True)
     digest = hashlib.sha256(f"{session_id}\0{call_id}".encode()).hexdigest()
     return directory / f"{digest}.json"
@@ -177,38 +180,41 @@ def _start(session: dict, call_id: str, started_ns: int, ts: str) -> None:
         _release(descriptor)
 
 
-def _finish(session: dict, call_id: str | None, finished_ns: int) -> tuple[int | None, str]:
+def _finish(
+    session: dict, call_id: str | None, finished_ns: int
+) -> tuple[str | None, int | None, str]:
     if call_id is None:
-        return None, "missing_call_id"
+        return None, None, "missing_call_id"
     try:
         state = _state_path(session, call_id)
         descriptor = _lock(state)
     except OSError:
-        return None, "contended"
+        return None, None, "contended"
     if descriptor is None:
-        return None, "contended"
+        return None, None, "contended"
     try:
         if not state.is_file():
-            return None, "missing_pre"
+            return None, None, "missing_pre"
         try:
             data = json.loads(state.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return None, "ambiguous"
+            return None, None, "ambiguous"
         if data.get("status") == "ambiguous":
-            return None, "ambiguous"
+            return None, None, "ambiguous"
         if data.get("status") != "pending":
-            return None, "duplicate_post"
+            return None, None, "duplicate_post"
         if data.get("session_id") != session["id"] or data.get("call_id") != call_id:
-            return None, "ambiguous"
+            return None, None, "ambiguous"
         started = data.get("monotonic_ns")
-        if type(started) is not int:
-            return None, "ambiguous"
+        date_start = data.get("pre_ts")
+        if type(started) is not int or not isinstance(date_start, str):
+            return None, None, "ambiguous"
         duration = max(0, (finished_ns - started) // 1_000_000)
         data["status"] = "done"
         _write_state(state, data)
-        return duration, "ok"
+        return date_start, duration, "ok"
     except OSError:
-        return None, "contended"
+        return None, None, "contended"
     finally:
         _release(descriptor)
 
@@ -236,13 +242,20 @@ def main() -> int:
             try:
                 _start(session, call_id, time.monotonic_ns(), str(record["ts"]))
             except OSError as exc:
-                print(f"tool-events: cannot record pre state: {exc}", file=sys.stderr)
+                print(f"audit-events: cannot record pre state: {exc}", file=sys.stderr)
         if record["event"] == "PostToolUse":
-            duration, status = _finish(session, call_id, time.monotonic_ns())
-            record.update(duration_ms=duration, duration_status=status, duration_basis=_BASIS)
+            date_start, duration, status = _finish(session, call_id, time.monotonic_ns())
+            timing: dict[str, object] = {
+                "date_start": date_start,
+                "duration_ms": duration,
+                "basis": _BASIS,
+            }
+            if status != "ok":
+                timing["status"] = status
+            record["time"] = timing
         _append(path, record)
     except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
-        print(f"tool-events: {exc}", file=sys.stderr)
+        print(f"audit-events: {exc}", file=sys.stderr)
         return 1
     return 0
 

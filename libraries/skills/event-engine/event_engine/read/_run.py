@@ -33,7 +33,7 @@ def _identity(cache: Path) -> dict[str, object]:
 
 
 def _log_path(identity: dict[str, object]) -> Path:
-    return Path(str(identity["session_dir"])) / "tool-events.jsonl"
+    return Path(str(identity["session_dir"])) / "audit-events.jsonl"
 
 
 def main() -> int:

@@ -90,7 +90,7 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
         ),
     )
     marker = tmp_path / "should-not-run"
-    log_path = artifacts / "tool-events.jsonl"
+    log_path = artifacts / "audit-events.jsonl"
     assert not log_path.exists()
     code = dispatch_hook(
         "PreToolUse",
@@ -114,8 +114,9 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
     assert post["display"] == "Write notes.txt"
     assert pre["event"] == "PreToolUse"
     assert post["event"] == "PostToolUse"
-    assert post["duration_status"] == "ok"
-    assert type(post["duration_ms"]) is int
+    assert post["time"]["date_start"] == pre["ts"]
+    assert "status" not in post["time"]
+    assert type(post["time"]["duration_ms"]) is int
     assert "secret-body" not in log
     assert marker.exists() is False
     assert snap.read_text(encoding="utf-8") == written

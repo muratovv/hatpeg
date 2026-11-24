@@ -27,6 +27,7 @@ def _input(
         "tool_name": "Write",
         "tool_input": {"file_path": "notes.txt", "content": secret},
         "cwd": "work",
+        "agent": "grok",
     }
     if call_id is not None:
         hook["tool_use_id"] = call_id
@@ -45,8 +46,8 @@ def _run(
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["SESSION_LOG"] = str(log)
-    env.pop("AI_HATS_TOOL_EVENTS_LOG_PATH", None)
-    env.pop("AI_HATS_TOOL_EVENTS_PAYLOAD", None)
+    env.pop("AI_HATS_AUDIT_EVENTS_LOG_PATH", None)
+    env.pop("AI_HATS_AUDIT_EVENTS_PAYLOAD", None)
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
@@ -69,29 +70,34 @@ def test_metadata_pre_post_events_include_a_correlated_duration(tmp_path: Path) 
     assert _run("Write\nnotes", _input(tmp_path, "PostToolUse"), log).returncode == 0
 
     pre, post = _events(log)
-    assert pre["v"] == post["v"] == "tool-events/v1"
+    assert pre["v"] == post["v"] == "audit-events/v1"
     assert pre["event"] == "PreToolUse"
     assert post["event"] == "PostToolUse"
     assert pre["display"] == "Write\nnotes"
-    assert pre["session_id"] == post["session_id"] == "session-1"
-    assert pre["role"] == post["role"] == "maintainer"
+    expected_session = {"id": "session-1", "role": "maintainer", "provider": "grok", "agent": "grok"}
+    assert pre["session"] == post["session"] == expected_session
+    assert "session_id" not in pre and "role" not in pre and "agent" not in pre
     assert pre["call_id"] == post["call_id"] == "call-1"
-    assert post["duration_status"] == "ok"
-    assert post["duration_basis"] == "pre_post_handler_monotonic"
-    assert type(post["duration_ms"]) is int and post["duration_ms"] >= 0
+    assert "time" not in pre
+    assert post["time"]["date_start"] == pre["ts"]
+    assert "status" not in post["time"]
+    assert post["time"]["basis"] == "pre_post_handler_monotonic"
+    assert type(post["time"]["duration_ms"]) is int and post["time"]["duration_ms"] >= 0
     assert "secret-body" not in log.read_text(encoding="utf-8")
     assert log.stat().st_mode & 0o777 == 0o600
 
 
-def test_missing_call_id_and_missing_pre_have_explicit_duration_status(tmp_path: Path) -> None:
+def test_missing_call_id_and_missing_pre_have_explicit_time_status(tmp_path: Path) -> None:
     log = tmp_path / "events.jsonl"
     assert _run("one", _input(tmp_path, "PostToolUse", None), log).returncode == 0
     assert _run("two", _input(tmp_path, "PostToolUse", "no-pre"), log).returncode == 0
     missing_id, missing_pre = _events(log)
-    assert missing_id["duration_ms"] is None
-    assert missing_id["duration_status"] == "missing_call_id"
-    assert missing_pre["duration_ms"] is None
-    assert missing_pre["duration_status"] == "missing_pre"
+    assert missing_id["time"]["date_start"] is None
+    assert missing_id["time"]["duration_ms"] is None
+    assert missing_id["time"]["status"] == "missing_call_id"
+    assert missing_pre["time"]["date_start"] is None
+    assert missing_pre["time"]["duration_ms"] is None
+    assert missing_pre["time"]["status"] == "missing_pre"
 
 
 def test_duplicate_pre_and_duplicate_post_are_not_guessed(tmp_path: Path) -> None:
@@ -99,13 +105,13 @@ def test_duplicate_pre_and_duplicate_post_are_not_guessed(tmp_path: Path) -> Non
     _run("one", _input(tmp_path), log)
     _run("two", _input(tmp_path), log)
     _run("post", _input(tmp_path, "PostToolUse"), log)
-    assert _events(log)[-1]["duration_status"] == "ambiguous"
+    assert _events(log)[-1]["time"]["status"] == "ambiguous"
 
     other = tmp_path / "other.jsonl"
     _run("pre", _input(tmp_path, call_id="other"), other)
     _run("post", _input(tmp_path, "PostToolUse", "other"), other)
     _run("post", _input(tmp_path, "PostToolUse", "other"), other)
-    assert _events(other)[-1]["duration_status"] == "duplicate_post"
+    assert _events(other)[-1]["time"]["status"] == "duplicate_post"
 
 
 def test_a_contended_state_lock_returns_a_null_duration(tmp_path: Path) -> None:
@@ -115,7 +121,7 @@ def test_a_contended_state_lock_returns_a_null_duration(tmp_path: Path) -> None:
     session_id = "session-1"
     call_id = "call-1"
     digest = hashlib.sha256(f"{session_id}\0{call_id}".encode()).hexdigest()
-    lock_path = tmp_path / "cache" / "tool-events-state" / f"{digest}.lock"
+    lock_path = tmp_path / "cache" / "audit-events-state" / f"{digest}.lock"
     descriptor = os.open(lock_path, os.O_RDWR)
     fcntl.flock(descriptor, fcntl.LOCK_EX)
     try:
@@ -125,8 +131,9 @@ def test_a_contended_state_lock_returns_a_null_duration(tmp_path: Path) -> None:
         os.close(descriptor)
     assert result.returncode == 0
     post = _events(log)[-1]
-    assert post["duration_ms"] is None
-    assert post["duration_status"] == "contended"
+    assert post["time"]["date_start"] is None
+    assert post["time"]["duration_ms"] is None
+    assert post["time"]["status"] == "contended"
 
 
 def test_full_payload_is_opt_in_and_environment_overrides_yaml(tmp_path: Path) -> None:
@@ -137,7 +144,7 @@ def test_full_payload_is_opt_in_and_environment_overrides_yaml(tmp_path: Path) -
         log,
         "--payload",
         "metadata",
-        env_extra={"AI_HATS_TOOL_EVENTS_PAYLOAD": "full"},
+        env_extra={"AI_HATS_AUDIT_EVENTS_PAYLOAD": "full"},
     )
     assert result.returncode == 0
     record = _events(log)[0]
@@ -154,7 +161,7 @@ def test_output_environment_overrides_yaml_and_keeps_sessions_separate(tmp_path:
         default,
         "--output",
         str(tmp_path / "yaml-{session_id}.jsonl"),
-        env_extra={"AI_HATS_TOOL_EVENTS_LOG_PATH": str(tmp_path / "env-{session_id}.jsonl")},
+        env_extra={"AI_HATS_AUDIT_EVENTS_LOG_PATH": str(tmp_path / "env-{session_id}.jsonl")},
     )
     assert result.returncode == 0
     assert env_path.is_file()

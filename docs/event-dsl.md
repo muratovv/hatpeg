@@ -417,14 +417,16 @@ rules:
         timeout: 100ms
 ```
 
-`session.log` — именованный adapter handler, который пишет одну `tool-events/v1` JSONL
-запись для каждого normalized payload, прошедшего через adapter. По умолчанию артефакт —
-`<session_dir>/tool-events.jsonl`; YAML `--output` и launch env
-`AI_HATS_TOOL_EVENTS_LOG_PATH` могут переопределить путь, причём env имеет приоритет.
+`session.log` — именованный adapter handler, который пишет одну `audit-events/v1` JSONL
+запись для каждого normalized tool payload, прошедшего через adapter. По умолчанию артефакт —
+`<session_dir>/audit-events.jsonl`; YAML `--output` и launch env
+`AI_HATS_AUDIT_EVENTS_LOG_PATH` могут переопределить путь, причём env имеет приоритет.
 Metadata mode не пишет raw input/response; full mode включается только явно через
-`--payload full` или `AI_HATS_TOOL_EVENTS_PAYLOAD=full`. PostToolUse содержит monotonic
-pre→post duration при достоверной correlation по provider call id. `fail_open` не позволяет
-сломанному логгеру блокировать исходное действие.
+`--payload full` или `AI_HATS_AUDIT_EVENTS_PAYLOAD=full`. Launch identity находится в nested
+`session`. PostToolUse содержит `time.date_start` из Pre и monotonic `time.duration_ms` при
+достоверной correlation по provider call id; при её отсутствии оба значения null, а
+`time.status` содержит reason. `fail_open` не позволяет сломанному логгеру блокировать
+исходное действие.
 
 ### Consent gate и защищённое действие
 
