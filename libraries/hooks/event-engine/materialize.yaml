@@ -2,4 +2,4 @@ schema_version: 1
 type: hook
 kind: build
 at: materialize
-run: ../../skills/event-engine/hooks/build.py
+run: hooks/build.py

@@ -1,7 +1,6 @@
 schema_version: 1
 type: composite
 expr: >-
-  skills::event-engine
-  + hooks::event-engine::materialize
+  hooks::event-engine::materialize
   + hooks::event-engine::pre-tool-use
   + hooks::event-engine::post-tool-use

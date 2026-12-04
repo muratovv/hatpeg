@@ -17,7 +17,7 @@ from ai_hats.env import (
     ENV_SESSION_CACHE_DIR,
 )
 from ai_hats.processing import Root, compose
-from ai_hats.session_artifacts import RunMode, SessionPolicy
+from ai_hats.session_artifacts import RunMode
 from ai_hats.session_plan import plan_session, probe_host
 from ai_hats.surfaces.grok.hook_dispatcher import dispatch_hook
 from ai_hats.surfaces.grok.provider import GrokSurface
@@ -97,7 +97,6 @@ def test_the_grok_plan_closes_push_and_deploy(tmp_path: Path, monkeypatch, capsy
         composition,
         surface,
         run_mode=RunMode.HITL,
-        policy=SessionPolicy(),
         root=session,
         layout=layout,
         host=probe_host(surface=surface, cwd=ROOT),

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "skills" / "event-engine"
+ENGINE = ROOT / "libraries" / "hooks" / "event-engine"
 BIN = ENGINE / "bin" / "event-engine"
 AUDIT = ROOT / "libraries" / "skills" / "audit"
 EXAMPLE = AUDIT / "rules.yaml"

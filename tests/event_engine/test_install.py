@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "skills" / "event-engine"
+ENGINE = ROOT / "libraries" / "hooks" / "event-engine"
 AUDIT = ROOT / "libraries" / "skills" / "audit"
 sys.path.insert(0, str(ENGINE))
 

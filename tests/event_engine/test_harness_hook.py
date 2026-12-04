@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 from ai_hats.env import ENV_LIBRARY_DIR, ENV_SESSION_CACHE_DIR
 from ai_hats.processing import Root, compose
-from ai_hats.session_artifacts import RunMode, SessionPolicy
+from ai_hats.session_artifacts import RunMode
 from ai_hats.session_plan import plan_session, probe_host, run_build_hooks
 from ai_hats.surfaces.grok.hook_dispatcher import dispatch_hook
 from ai_hats.surfaces.grok.provider import GrokSurface
@@ -46,13 +46,13 @@ def test_event_engine_composite_separates_engine_from_audit_usage() -> None:
     diagnostics: list = []
     engine = compose("event-engine", [Root(LIBRARY)], layout=layout, diagnostics=diagnostics)
     assert diagnostics == []
-    assert [skill.name for skill in engine.skills] == ["skills::event-engine"]
+    assert engine.skills == ()
     assert len(engine.hooks.runtime) == 2
     assert any(h.app == "build" and h.at == "materialize" for h in engine.hooks.external)
 
     event_log = compose("event-log", [Root(LIBRARY)], layout=layout, diagnostics=diagnostics)
     assert diagnostics == []
-    assert [skill.name for skill in event_log.skills] == ["skills::event-engine", "skills::audit"]
+    assert [skill.name for skill in event_log.skills] == ["skills::audit"]
     assert len(event_log.hooks.runtime) == 2
 
 
@@ -64,7 +64,6 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
         composition,
         GrokSurface(),
         run_mode=RunMode.HITL,
-        policy=SessionPolicy(),
         root=session,
         layout=layout,
         host=probe_host(surface=GrokSurface(), cwd=ROOT),
@@ -76,7 +75,8 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
     for rows in manifest["hooks"].values():
         assert len(rows) == 1
         assert rows[0]["matcher"] == "*"
-        assert rows[0]["command"].endswith("hooks/tool.py")
+        assert rows[0]["command"] == str(session / "hooks" / "event-engine" / "hooks" / "tool.py")
+    assert not (session / "skills" / "event-engine").exists()
     for key, value in plan.env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv(ENV_SESSION_ID, session.name)
@@ -138,7 +138,7 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
 
 
 def test_a_missing_snapshot_is_not_written(tmp_path: Path) -> None:
-    engine = LIBRARY / "skills" / "event-engine" / "hooks" / "tool.py"
+    engine = LIBRARY / "hooks" / "event-engine" / "hooks" / "tool.py"
     env = dict(os.environ)
     env["AI_HATS_SESSION_CACHE_DIR"] = str(tmp_path)
     proc = subprocess.run(
@@ -156,7 +156,7 @@ def test_a_missing_snapshot_is_not_written(tmp_path: Path) -> None:
 
 
 def test_an_invalid_utf8_snapshot_fails_open(tmp_path: Path) -> None:
-    engine = LIBRARY / "skills" / "event-engine" / "hooks" / "tool.py"
+    engine = LIBRARY / "hooks" / "event-engine" / "hooks" / "tool.py"
     (tmp_path / "event-engine.json").write_bytes(b"\xff")
     env = dict(os.environ)
     env["AI_HATS_SESSION_CACHE_DIR"] = str(tmp_path)
