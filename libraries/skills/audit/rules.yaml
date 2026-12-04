@@ -4,5 +4,5 @@ rules:
     policy: fail_open
     steps:
       - run: session.log
-        args: ["{{ action.display }}", "{{ input }}", --payload, metadata]
-        timeout: 100ms
+        args: [--payload, metadata, --, "{{ action.display }}", "{{ input }}"]
+        timeout: 500ms

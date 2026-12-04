@@ -14,9 +14,12 @@ ENGINE = ROOT / "libraries" / "skills" / "event-engine"
 LOGGER = ROOT / "libraries" / "skills" / "audit" / "handlers" / "session_log.py"
 sys.path.insert(0, str(ENGINE))
 
+from event_engine.compile import compile_rules
 from event_engine.contract import Rule, Step
 from event_engine.read._run import handle
 from event_engine.snapshot import dump_snapshot, make_snapshot
+
+RULES = ROOT / "libraries" / "skills" / "audit" / "rules.yaml"
 
 
 def _cache(path: Path) -> Path:
@@ -29,8 +32,8 @@ def _cache(path: Path) -> Path:
                 steps=(
                     Step(
                         run="session.log",
-                        args=("{{ action.display }}", "{{ input }}", "--payload", "metadata"),
-                        timeout_ms=100,
+                        args=("--payload", "metadata", "--", "{{ action.display }}", "{{ input }}"),
+                        timeout_ms=500,
                     ),
                 ),
             ),
@@ -108,3 +111,24 @@ def test_an_identity_cache_mismatch_does_not_write(
             cache=cache,
         )
     assert not (artifacts / "audit-events.jsonl").exists()
+
+
+def test_a_leading_dash_display_is_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    snapshot = compile_rules(RULES.read_text(encoding="utf-8"), {"session.log": LOGGER})
+    dump_snapshot(snapshot, cache / "event-engine.json")
+    artifacts = _activate(monkeypatch, tmp_path, "dash", cache)
+
+    handle(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "--output"},
+        },
+        cache=cache,
+    )
+    event = json.loads((artifacts / "audit-events.jsonl").read_text(encoding="utf-8"))
+    assert event["display"] == "--output"

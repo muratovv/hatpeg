@@ -79,7 +79,12 @@ def _record(hook: dict, session: dict, display: str, mode: str) -> dict[str, obj
         raise ValueError("missing hook event")
     if not isinstance(tool, str) or not tool:
         raise ValueError("missing tool name")
-    if not isinstance(session_id, str) or not session_id or "/" in session_id:
+    if (
+        not isinstance(session_id, str)
+        or not session_id
+        or session_id in (".", "..")
+        or any(ch in session_id for ch in ("/", "\\", "\x00"))
+    ):
         raise ValueError("invalid session id")
     session_record: dict[str, object] = {"id": session_id}
     for key in ("role", "provider"):

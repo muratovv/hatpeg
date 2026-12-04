@@ -177,6 +177,19 @@ def test_a_static_custom_output_is_rejected(tmp_path: Path) -> None:
     assert not log.exists()
 
 
+def test_traversal_session_ids_are_rejected(tmp_path: Path) -> None:
+    nested = tmp_path / "logs"
+    nested.mkdir()
+    template = str(nested / "{session_id}" / "events.jsonl")
+    for bad_id in ("..", ".", "a\\b", "a/b"):
+        data = _input(tmp_path)
+        data["session"]["id"] = bad_id
+        result = _run("event", data, tmp_path / "default.jsonl", "--output", template)
+        assert result.returncode == 1, bad_id
+        assert "invalid session id" in result.stderr
+    assert not (tmp_path / "events.jsonl").exists()
+
+
 def test_a_symlink_is_not_followed(tmp_path: Path) -> None:
     target = tmp_path / "target.jsonl"
     target.write_text("keep\n", encoding="utf-8")
