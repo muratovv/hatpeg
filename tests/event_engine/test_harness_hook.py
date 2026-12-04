@@ -41,6 +41,21 @@ def _payload(event: str, tool: str, tool_input: dict) -> str:
     )
 
 
+def test_event_engine_composite_separates_engine_from_audit_usage() -> None:
+    layout = ProjectLayout(root=ROOT, base=ROOT / ".agent" / "ai-hats")
+    diagnostics: list = []
+    engine = compose("event-engine", [Root(LIBRARY)], layout=layout, diagnostics=diagnostics)
+    assert diagnostics == []
+    assert [skill.name for skill in engine.skills] == ["skills::event-engine"]
+    assert len(engine.hooks.runtime) == 2
+    assert any(h.app == "build" and h.at == "materialize" for h in engine.hooks.external)
+
+    event_log = compose("event-log", [Root(LIBRARY)], layout=layout, diagnostics=diagnostics)
+    assert diagnostics == []
+    assert [skill.name for skill in event_log.skills] == ["skills::event-engine", "skills::audit"]
+    assert len(event_log.hooks.runtime) == 2
+
+
 def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatch, capsys) -> None:
     layout = ProjectLayout(root=ROOT, base=ROOT / ".agent" / "ai-hats")
     composition = compose(_expression(), [Root(LIBRARY)], layout=layout, diagnostics=[])
