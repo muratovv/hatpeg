@@ -1,11 +1,11 @@
 <h1 align="center">Hatpeg — event model for LLMs</h1>
 
 <p align="center">
-  <strong>Forge a high-efficiency alloy of deterministic automation and artificial intelligence.</strong>
+  <strong>Forge a high-efficiency alloy of deterministic automation and artificial intelligence</strong>
 </p>
 
 <p align="center">
-  <em>Let models think freely while fast, predictable events guard your workflow, catch mistakes, and steer the agent back on track.</em>
+  <em>Let models think freely while fast, predictable events guard your workflow, catch mistakes, and steer the agent back on track</em>
 </p>
 
 <p align="center">
