@@ -1,49 +1,216 @@
-# ai-hats consent
+<h1 align="center">hatpeg</h1>
 
-A place to work out consent delivery for ai-hats. Point fixes in the main
-repository do not hold: the next session hits the wrapper refusal again, the
-agent stops, and the person types `consent` in a shell escape.
+<p align="center">
+  <strong>Event-driven rule and hook engine for AI coding agents.</strong>
+</p>
 
-The card is CONS-001, moved out of the ai-hats backlog (HATS-2150 is cancelled there):
+<p align="center">
+  <em>The peg that catches a hat before it falls.</em><br>
+  <sub>Write agent rules once in flat YAML, compile them at session start, and run them across every agent CLI.</sub>
+</p>
 
-    /Users/fedor/dev/ai-hats-consent/.agent/ai-hats/tracker/backlog/tasks/CONS-001/task.yaml
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
+  <a href="#project-status--roadmap"><img alt="Status: Alpha" src="https://img.shields.io/badge/status-alpha-orange.svg"></a>
+  <a href="https://github.com/muratovv/ai-hats"><img alt="Ecosystem: ai-hats" src="https://img.shields.io/badge/ecosystem-ai--hats-blue.svg"></a>
+  <a href="https://github.com/muratovv/hatpeg/commits/master"><img alt="Last commit" src="https://img.shields.io/github/last-commit/muratovv/hatpeg"></a>
+</p>
 
-## What has to become true
+## Why hatpeg?
 
-The role declares an operation. The person sees one question. On approval the
-command runs. The same on grok, codex, claude and kimi. The same when the agent
-runs the command and when the person types it. A newline in the command does
-not hide the operation from the question.
+Prompts are advice, not enforcement. You tell an agent to log every tool call, pause before a destructive command, or preserve state before context compaction — and ten turns later it forgets, wraps the command in a subshell, or runs inside a different CLI.
 
-## What was measured
+Writing native hooks directly doesn't scale either. Every agent CLI has its own hook configuration, payload schema, tool names, and call-correlation IDs. Logic ends up trapped in brittle shell scripts copy-pasted across projects.
 
-Closing HAI-381, ai-hats session `20261107-161032-1-65823`, grok session
-`3489281f-2521-4f1f-9073-36ca26ea05f8`, role `dev-python`, hitl,
-`permission_mode = auto`.
+**hatpeg** turns agent behavior into composable, compiled rules — part of the [ai-hats](https://github.com/muratovv/ai-hats) ecosystem (alongside `hatrack` for backlogs):
 
-A one-line `rack transition HAI-381 --state execute` asked. The trace says
-`HAI-381: → execute needs your consent`. The dialog waited 34s and the
-transition ran.
+- **Rules as flat YAML, not ad-hoc scripts.** Declare *when* a rule fires and *what* runs in a small `rules.yaml`. Handlers are plain executables mapped by logical name in `handlers.map`.
+- **Finite, deterministic execution (`Wrap(T, V)`).** Every agent action `T` passes through a finite chain of compiled wrappers `V` ([ADR-0002](docs/adr/0002-action-wrappers.md)). Handlers receive structured data and never hold continuation — no recursion, no mid-flight re-matching.
+- **Compile once, run thin.** At session composition time (`hatpeg::materialize`), rules are validated and compiled into an immutable `hatpeg.json` snapshot inside the session directory. Runtime hooks never re-parse YAML or Markdown on every tool call.
+- **Engine separated from business logic.** `libraries/core/` ships the reusable `hatpeg` engine; `libraries/usage/` ships plug-and-play rulesets and handlers (such as `event-log`) that you compose onto any role.
+- **Multi-harness by construction.** Thin adapters normalize native `PreToolUse` / `PostToolUse` payloads from 7 agent CLIs into a single contract.
 
-This two-line command did not ask:
+## How it works
 
+```mermaid
+flowchart LR
+  subgraph Build["Session build (once)"]
+    R["rules.yaml + handlers.map"] --> M["hatpeg::materialize"]
+    M --> S["hatpeg.json\n(immutable snapshot)"]
+  end
+
+  subgraph Runtime["Tool call (every event)"]
+    CLI["Agent CLI\nPreToolUse / PostToolUse"] --> A["Harness adapter\n(7 CLIs)"]
+    A --> E["hatpeg run"]
+    S -. read .-> E
+    E --> H["Handler\n(audit, gate, feedback)"]
+  end
 ```
-cd /Users/fedor/dev/Doable/hai
-rack transition HAI-381 --state done --log "Reviewer closed the card. ..."
+
+1. **Build phase (`hatpeg::materialize`)** discovers the active ruleset, validates syntax and handler bindings, and writes an immutable `hatpeg.json` snapshot into the session directory.
+2. **Runtime phase (`hatpeg::pre-tool-use`, `hatpeg::post-tool-use`)** receives each native hook event, normalizes it through the active harness adapter, matches against `hatpeg.json`, and invokes the mapped handler with bounded timeout and explicit failure policy (`fail_open` / `fail_closed`).
+
+## See it in 30 seconds: `event-log`
+
+The first production ruleset built on `hatpeg` is **`event-log`** — structured, privacy-safe JSONL auditing of every tool call across harnesses.
+
+The engine itself is a standalone hook composite ([`libraries/core/hatpeg.yaml`](libraries/core/hatpeg.yaml)):
+
+```yaml
+schema_version: 1
+type: composite
+expr: >-
+  hatpeg::materialize
+  + hatpeg::pre-tool-use
+  + hatpeg::post-tool-use
 ```
 
-The hook lexer treats a newline as whitespace, so the whole string is one `cd`.
-`anchored_calls` for `rack` is empty. No consent row in `catches.jsonl`. Grok
-allowed the tool in 0ms (`2026-11-08T13:32:40.449Z`). The shell still ran
-`rack`, and the wrapper printed `no live grant` and exited 2.
+A usage scenario composes the engine with a rules skill ([`libraries/usage/event-log.yaml`](libraries/usage/event-log.yaml)):
 
-The same command as one line from a shell escape also does not ask. PreToolUse
-does not fire there. `consent rack.transition 240` opened the window, and
-`review → done` then ran and merged the worktree.
+```yaml
+schema_version: 1
+type: composite
+expr: >-
+  hatpeg
+  + skills::audit
+```
 
-A control in session `20261108-140457-1-68451`: a one-line
-`rack transition HATS-2149 --state done` from `review` asked (50s) and the
-card moved to `done`.
+The entire behavior definition lives in 8 lines of flat YAML ([`libraries/usage/skills/audit/rules.yaml`](libraries/usage/skills/audit/rules.yaml)):
 
-HATS-2147 reports the HAI-381 session and names a missing Codex form as the
-cause. The log does not show that.
+```yaml
+rules:
+  - on:
+      - match: "*"
+    policy: fail_open
+    steps:
+      - run: session.log
+        args: [--payload, metadata, --, "{{ action.display }}", "{{ input }}"]
+        timeout: 500ms
+```
+
+And maps the logical handler name to a script ([`libraries/usage/skills/audit/handlers.map`](libraries/usage/skills/audit/handlers.map)):
+
+```ini
+session.log=handlers/session_log.py
+```
+
+On every tool call, `session_log.py` appends one `audit-events/v1` record to `<session_dir>/audit-events.jsonl` — metadata-only by default (raw `tool_input` and `tool_response` stay redacted unless `--payload full` or `AI_HATS_AUDIT_EVENTS_PAYLOAD=full` is set), with monotonic Pre→Post duration correlated by provider call ID:
+
+```json
+{
+  "v": "audit-events/v1",
+  "ts": "2026-12-05T11:12:04.218Z",
+  "session": {
+    "id": "20261205-111000-1-42001",
+    "role": "dev-python",
+    "provider": "claude",
+    "agent": "claude"
+  },
+  "event": "PostToolUse",
+  "tool": "Bash",
+  "display": "Bash: pytest -q",
+  "source": "hatpeg",
+  "call_id": "toolu_01ABC",
+  "time": {
+    "date_start": "2026-12-05T11:12:03.904Z",
+    "duration_ms": 314,
+    "basis": "pre_post_handler_monotonic"
+  }
+}
+```
+
+## Quick start
+
+`hatpeg` is packaged as a standard two-layer [ai-hats](https://github.com/muratovv/ai-hats) library (`libraries/core/` + `libraries/usage/`).
+
+```bash
+git clone https://github.com/muratovv/hatpeg.git
+cd hatpeg
+
+# Preview how ai-hats composes hatpeg + event-log for a harness
+ai-hats --dry-run -p claude -r "dev-python + event-log"
+ai-hats --dry-run -p agy    -r "dev-python + event-log"
+```
+
+To compose `event-log` (or `hatpeg` with your own rules skill) inside any other `ai-hats` project, mount `hatpeg/libraries` as a library root in your `ai-hats` configuration and add `+ event-log` to your role expression.
+
+### Running tests locally
+
+Tests run against Python 3.11+ with `pytest` and `ruff` (using your `ai-hats` environment):
+
+```bash
+pytest
+ruff check .
+```
+
+## Supported harnesses
+
+`hatpeg` ships materialize and hook-reader adapters for 7 agent CLIs under `libraries/core/hatpeg/hatpeg/`:
+
+| Harness    | Agent CLI            | Adapter modules (`materialize` / `read`) |
+| ---------- | -------------------- | ---------------------------------------- |
+| `claude`   | Claude Code          | `claude.py`                              |
+| `agy`      | Antigravity / Gemini | `agy.py`                                 |
+| `grok`     | Grok CLI             | `grok.py`                                |
+| `codex`    | Codex                | `codex.py`                               |
+| `kimi`     | Kimi                 | `kimi.py`                                |
+| `cline`    | Cline                | `cline.py`                               |
+| `opencode` | opencode             | `opencode.py`                            |
+
+> **Note:** Adapter code and unit tests cover all 7 harnesses. Live end-to-end verification across every surface is actively tracked in the capability matrix roadmap.
+
+## Repository layout
+
+```text
+libraries/
+├── core/
+│   ├── hatpeg.yaml              # Standalone engine composite
+│   └── hatpeg/                  # Hook manifests, CLI (bin/hatpeg), compiler, runtime, 7 adapters
+└── usage/
+    ├── event-log.yaml           # hatpeg + skills::audit composite
+    ├── skills/audit/            # rules.yaml, handlers.map, session_log.py
+    └── ...                      # Early consent-gate prototype (origin of the project)
+docs/
+├── event-dsl.md                 # Full Event DSL specification
+├── adr/
+│   ├── 0001-consent-overlay.md  # Consent overlay model
+│   └── 0002-action-wrappers.md  # Wrap(T, V) core architecture
+└── INDEX.md                     # Documentation catalog
+tests/
+├── hatpeg/                      # Compiler, snapshot, materialize, readers, runtime, audit log
+└── consent/                     # Consent prototype tests
+```
+
+## Project status & roadmap
+
+**Alpha.** The core architecture and first real-world ruleset (`event-log`) are working and tested; the DSL and enforcement kernel are under active development.
+
+- **Working today**
+  - Standalone `hatpeg` hook bundle (`hatpeg::materialize`, `hatpeg::pre-tool-use`, `hatpeg::post-tool-use`) with zero prompt pollution
+  - Build-time ruleset validation & compilation to an immutable `hatpeg.json` snapshot
+  - `match: "*"` with `fail_open` handler execution and bounded timeouts
+  - Materialize + read adapters for 7 agent CLIs
+  - `event-log` (`skills::audit`) writing `audit-events/v1` JSONL with metadata redaction and Pre→Post timing
+- **Next up**
+  - Multi-source / zero-source ruleset compilation (merge rules across multiple skills and roles)
+  - Semantic selectors, argument matching, and external matchers
+  - `fail_closed` enforcement, multi-step chains (`steps` / `on_ok` / `on_fail`), and non-`argv` payload transport for large tool payloads
+  - Bidirectional harness responses (block tool call, inject structured feedback, trigger human approval dialog)
+  - Production rule profiles: human consent gates and pre-compaction memory handoff
+
+*History note:* `hatpeg` grew out of research into reliable human consent gates for `ai-hats` (`libraries/usage/skills/consent-engine/`), generalized into the `Wrap(T, V)` wrapper engine described in [ADR-0002](docs/adr/0002-action-wrappers.md).
+
+## Documentation
+
+| Document                                                             | Topic                                                                       |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| [docs/event-dsl.md](docs/event-dsl.md)                               | Flat YAML DSL: selectors, policies, steps, handlers, dialogs, examples      |
+| [docs/adr/0002-action-wrappers.md](docs/adr/0002-action-wrappers.md) | `Wrap(T, V)` execution model, two-phase compilation, termination guarantees |
+| [docs/adr/0001-consent-overlay.md](docs/adr/0001-consent-overlay.md) | Consent overlay design (origin of the project)                              |
+| [docs/INDEX.md](docs/INDEX.md)                                       | Complete documentation catalog                                              |
+
+<sub>Note: design docs and ADRs under <code>docs/</code> are currently authored in Russian; English summaries and translations are welcome via PR.</sub>
+
+## License
+
+[MIT](LICENSE) © 2026 muratovv
