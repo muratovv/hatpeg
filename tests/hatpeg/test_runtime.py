@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "core" / "hooks" / "hatpeg"
+ENGINE = ROOT / "libraries" / "core" / "hatpeg"
 sys.path.insert(0, str(ENGINE))
 
 from hatpeg.contract import Action, Rule, Step

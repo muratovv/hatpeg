@@ -144,7 +144,7 @@ def test_every_tool_is_logged_and_left_to_the_harness(tmp_path: Path, monkeypatc
 
 
 def test_a_missing_snapshot_is_not_written(tmp_path: Path) -> None:
-    engine = LIBRARY / "core" / "hooks" / "hatpeg" / "hooks" / "tool.py"
+    engine = LIBRARY / "core" / "hatpeg" / "hooks" / "tool.py"
     env = dict(os.environ)
     env["AI_HATS_SESSION_CACHE_DIR"] = str(tmp_path)
     proc = subprocess.run(
@@ -162,7 +162,7 @@ def test_a_missing_snapshot_is_not_written(tmp_path: Path) -> None:
 
 
 def test_an_invalid_utf8_snapshot_fails_open(tmp_path: Path) -> None:
-    engine = LIBRARY / "core" / "hooks" / "hatpeg" / "hooks" / "tool.py"
+    engine = LIBRARY / "core" / "hatpeg" / "hooks" / "tool.py"
     (tmp_path / "hatpeg.json").write_bytes(b"\xff")
     env = dict(os.environ)
     env["AI_HATS_SESSION_CACHE_DIR"] = str(tmp_path)

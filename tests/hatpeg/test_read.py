@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "core" / "hooks" / "hatpeg"
+ENGINE = ROOT / "libraries" / "core" / "hatpeg"
 LOGGER = ROOT / "libraries" / "usage" / "skills" / "audit" / "handlers" / "session_log.py"
 sys.path.insert(0, str(ENGINE))
 
