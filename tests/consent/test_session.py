@@ -16,7 +16,7 @@ from ai_hats.env import (
     ENV_RUN_MODE_HITL,
     ENV_SESSION_CACHE_DIR,
 )
-from ai_hats.processing import Root, compose
+from ai_hats.processing import candidate_roots, compose
 from ai_hats.session_artifacts import RunMode
 from ai_hats.session_plan import plan_session, probe_host
 from ai_hats.surfaces.grok.hook_dispatcher import dispatch_hook
@@ -26,7 +26,7 @@ from ai_hats_core.layout import ProjectLayout
 from ai_hats_observe.trace import ENV_SESSION_ID
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "skills" / "consent-engine"
+ENGINE = ROOT / "libraries" / "usage" / "skills" / "consent-engine"
 sys.path.insert(0, str(ENGINE))
 
 from consentlib import (
@@ -43,7 +43,7 @@ _MAKE_DEPLOY = Operation(name="make.deploy", binary="make", args=("deploy",))
 
 def _expression() -> str:
     document = yaml.safe_load(
-        (ROOT / "libraries" / "consent-probe.yaml").read_text(encoding="utf-8")
+        (ROOT / "libraries" / "usage" / "consent-probe.yaml").read_text(encoding="utf-8")
     )
     return document["expr"]
 
@@ -87,7 +87,7 @@ def test_the_grok_plan_closes_push_and_deploy(tmp_path: Path, monkeypatch, capsy
     library = ROOT / "libraries"
     composition = compose(
         _expression(),
-        [Root(library)],
+        candidate_roots([library], builtin_root=None),
         layout=layout,
         diagnostics=[],
     )

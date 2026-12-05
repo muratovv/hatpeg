@@ -11,7 +11,7 @@ from ai_hats.env import ENV_RUN_MODE, ENV_RUN_MODE_HITL
 from ai_hats.surfaces.grok.hook_dispatcher import dispatch_hook
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILL = ROOT / "libraries" / "skills" / "consent-engine"
+SKILL = ROOT / "libraries" / "usage" / "skills" / "consent-engine"
 RULE = (ROOT / "tests" / "probe" / "rules" / "consent-probe" / "rule.md").read_text(
     encoding="utf-8"
 )

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROGRAM = ROOT / "libraries" / "skills" / "consent-engine" / "bin" / "consent"
+PROGRAM = ROOT / "libraries" / "usage" / "skills" / "consent-engine" / "bin" / "consent"
 RULE = (ROOT / "tests" / "probe" / "rules" / "consent-probe" / "rule.md").read_text(
     encoding="utf-8"
 )
@@ -81,7 +81,7 @@ def _grant(tmp_path: Path, *, ok_at: float, expires_at: float) -> None:
 
 
 def test_the_shipped_git_shim_closes_push_and_does_not_run_git(tmp_path: Path) -> None:
-    shim = ROOT / "libraries" / "skills" / "consent-engine" / "bin" / "git"
+    shim = ROOT / "libraries" / "usage" / "skills" / "consent-engine" / "bin" / "git"
     real = tmp_path / "real"
     real.mkdir()
     marker = tmp_path / "marker"
@@ -96,7 +96,7 @@ def test_the_shipped_git_shim_closes_push_and_does_not_run_git(tmp_path: Path) -
     env["PATH"] = os.pathsep.join([str(real), os.environ.get("PATH", "")])
     env["CONSENT_MARKER"] = str(marker)
     env["CONSENT_DIR"] = str(tmp_path / "store")
-    env["CONSENT_RULES"] = str(ROOT / "libraries" / "rules")
+    env["CONSENT_RULES"] = str(ROOT / "libraries" / "usage" / "rules")
     env.pop("CONSENT_TICKET", None)
     result = subprocess.run(
         [str(shim), "push"],
@@ -112,7 +112,7 @@ def test_the_shipped_git_shim_closes_push_and_does_not_run_git(tmp_path: Path) -
 
 
 def test_a_flag_distinguishes_push_force_from_push(tmp_path: Path) -> None:
-    shim = ROOT / "libraries" / "skills" / "consent-engine" / "bin" / "git"
+    shim = ROOT / "libraries" / "usage" / "skills" / "consent-engine" / "bin" / "git"
     real = tmp_path / "real"
     real.mkdir()
     marker = tmp_path / "marker"
