@@ -1,48 +1,51 @@
-<h1 align="center">hatpeg</h1>
+<h1 align="center">Hatpeg — event model for LLMs</h1>
 
 <p align="center">
-  <strong>Event model for LLMs.</strong>
+  <strong>Forge a high-efficiency alloy of deterministic automation and artificial intelligence.</strong>
 </p>
 
 <p align="center">
-  <em>Put hard constraints outside the prompt: intercept agent actions, enforce checks, and steer the model when it slips.</em>
+  <em>Let models think freely while fast, predictable events guard your workflow, catch mistakes, and steer the agent back on track.</em>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
   <a href="#supported-harnesses--status"><img alt="Status: Alpha" src="https://img.shields.io/badge/status-alpha-orange.svg"></a>
   <a href="https://github.com/muratovv/ai-hats"><img alt="Ecosystem: ai-hats" src="https://img.shields.io/badge/ecosystem-ai--hats-blue.svg"></a>
-  <a href="https://github.com/muratovv/hatpeg/commits/master"><img alt="Last commit" src="https://img.shields.io/github/last-commit/muratovv/hatpeg"></a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero-events.gif" alt="Prompt-only drift vs hatpeg event layer: quality gate, on_fail reminder, and consent gate" width="900" />
+  <img src="docs/assets/hero-events.gif" alt="Prompt-only drift vs Hatpeg event layer: quality gate, on_fail reminder, and consent gate" width="900" />
+</p>
+
+<p align="center">
+  <sub><strong>Act 1:</strong> rules in <code>AGENTS.md</code> fade as context fills and broken code merges unchecked. <strong>Act 2 (Event DSL preview):</strong> Hatpeg intercepts the merge, blocks failing tests, steers the model with an <code>on_fail</code> hint, and asks a human before landing on <code>main</code>.</sub>
 </p>
 
 ## Prompts are not enough
 
-Prompts do not automate control. Often they add more work. Telling a model *"please follow every rule in `AGENTS.md`"* grows your system prompt, burns context on every turn, and still leaves you watching the terminal so the agent does not skip tests or touch `main`. Fifteen turns later, attention drifts and the rule disappears.
+AI coding agents are brilliant at reasoning and terrible at following long checklists.
 
-To tame nondeterminism, you need a mechanism outside the LLM that runs predictably every time. Whether the model remembered your checklist or not, the same event fires and the same check runs.
+Prompts alone do not automate control. Often they create extra work. Telling a model *"please follow every rule in `AGENTS.md`"* inflates your system prompt, drains context on every turn, and still leaves you babysitting the terminal so tests are not skipped and `main` stays intact. Fifteen turns in, attention drifts and the rule vanishes.
 
-Combine **LLM reasoning** with **hard constraints**. You do not need the model to write bug-free code on attempt one. You need proof that broken code cannot bypass your linter, CI check, or human approval. When a check fails, the model gets a clear signal and fixes the bug itself.
+Real reliability comes from pairing **AI judgment** with **deterministic automation** that runs outside the LLM. You do not need the model to write bug-free code on attempt one. You need a guarantee that every real action passes your linter, CI check, audit log, or human approval. When a check fails, the automation hands the exact signal straight back to the model so it fixes the bug itself.
 
 ## The event layer
 
-A **harness** (Claude Code, Codex, Gemini/AGY, Cline, etc.) already pauses around tool execution (`PreToolUse` / `PostToolUse`). `hatpeg` turns those **hook calls** into one flat YAML rule layer across 7 agent CLIs. When the model tries an action, `hatpeg` intercepts it outside the LLM and runs your rule before the action executes (for the formal `Wrap(T, V)` model, see [ADR-0002](docs/adr/0002-action-wrappers.md)).
+Every agent **harness** (Claude Code, Codex, Gemini/AGY, Cline, etc.) already pauses around tool execution (`PreToolUse` / `PostToolUse`). `hatpeg` turns those **hook calls** into one portable, flat YAML event layer across 7 agent CLIs. Whenever the model triggers an action, `hatpeg` intercepts it outside the LLM and runs your compiled rule before the action completes.
 
 Three patterns cover most real workflows:
 
 ### 1. Hook calls & zero-noise audit `Shipped today`
 
-Capture every tool call in structured JSONL without spending a single token telling the model *"remember to log your actions"*. See the working [`event-log`](#working-example-today-event-log) walkthrough below.
+Capture every tool call in structured JSONL without spending a single token telling the model *"remember to log your actions"*. See the live [`event-log`](#working-example-today-event-log) walkthrough below.
 
 ### 2. Quality gates & consent gates `Planned · Event DSL`
 
-Block actions that must never slip through unchecked. Put a linter gate in front of `wt.merge`, and require explicit approval proof before a task card jumps into `execute` or `done` in `rack`:
+In [`ai-hats`](https://github.com/muratovv/ai-hats), critical moves such as `plan → execute`, `→ done`, and `wt merge` are already protected by [consent-gated command wrappers](https://github.com/muratovv/ai-hats/blob/master/docs/how-to-hatrack.md#a-create-a-task-and-walk-it-to-done). `hatpeg` is designed to take over and generalize those gates into standalone flat YAML rules — combining CI/quality checks and human consent in one place:
 
 ```yaml
-# Planned · Event DSL (docs/event-dsl.md) — block merge until lint passes
+# Planned · Event DSL — block merge until lint passes
 rules:
   - on:
       - action: wt.merge
@@ -58,7 +61,7 @@ rules:
 ```
 
 ```yaml
-# Planned · Event DSL (docs/event-dsl.md) — require approval proof on rack transitions
+# Planned · Event DSL — require approval proof on rack transitions
 rules:
   - on:
       - matcher: ../rack_matcher.py
@@ -78,7 +81,7 @@ rules:
       timeout: 30s
 ```
 
-Protected actions (`git.write`, writing to `main`, production deploy) follow the same shape with `ask_consent` to raise a human approval dialog.
+Protected writes (`git.write`, editing `main`, production deploys) follow the same shape with `ask_consent` to raise a human approval dialog.
 
 ### 3. `on_fail` reminders: steer the model just-in-time `Planned · Event DSL`
 
@@ -129,8 +132,14 @@ At session start, `hatpeg::materialize` validates your YAML and handler bindings
 The first working ruleset shipped in this repo is **`event-log`** (`libraries/usage/event-log.yaml`). It audits every tool call across harnesses with metadata-only redaction by default and monotonic Pre→Post timing.
 
 <p align="center">
-  <img src="docs/assets/demo-event-log.gif" alt="Live terminal demo: hatpeg compile, hatpeg run, and audit-events/v1 JSONL output" width="900" />
+  <img src="docs/assets/demo-event-log.gif" alt="Live terminal demo: syntax-highlighted rules.yaml, hatpeg compile, hatpeg run, and audit-events/v1 JSONL output" width="900" />
 </p>
+
+<p align="center">
+  <sub>Live run of <code>hatpeg compile</code> + <code>hatpeg run</code> wrapping <code>ruff check .</code> and writing an <code>audit-events/v1</code> record. Prefer reading text? Jump to <a href="#the-8-line-rule-and-output">the YAML rule and JSON output below</a>.</sub>
+</p>
+
+### The 8-line rule and output
 
 The entire rule is 8 lines of flat YAML ([`libraries/usage/skills/audit/rules.yaml`](libraries/usage/skills/audit/rules.yaml)):
 
@@ -195,7 +204,7 @@ ruff check .
 
 ## Supported harnesses & status
 
-**Alpha.** The compilation pipeline, 7 CLI adapters, and `event-log` work and are covered by unit tests. The full Event DSL (gates, `fail_closed`, `on_fail` reminders, and human consent dialogs) is specified in [`docs/event-dsl.md`](docs/event-dsl.md) and under active development.
+**Alpha.** The compilation pipeline, 7 CLI adapters, and `event-log` work and are covered by unit tests. The full Event DSL (gates, `fail_closed`, `on_fail` reminders, and human consent dialogs) is under active development.
 
 | Harness    | Agent CLI            | Adapter module (`libraries/core/hatpeg/hatpeg/{materialize,read}/`) |
 | ---------- | -------------------- | ------------------------------------------------------------------- |
@@ -209,8 +218,6 @@ ruff check .
 
 - **Working today:** `hatpeg` hook composite (`materialize`, `pre-tool-use`, `post-tool-use`), build-time compile to immutable `hatpeg.json`, `match: "*"` with `fail_open` and bounded timeouts, 7 CLI adapters, and `event-log` (`audit-events/v1` JSONL).
 - **Next up:** multi-source ruleset merging, semantic & argument matchers, `fail_closed` enforcement, `on_fail` feedback injection, `ask_consent` dialogs, and production quality/consent profiles.
-
-**Design docs:** [`docs/event-dsl.md`](docs/event-dsl.md) (Event DSL spec) · [`docs/adr/0002-action-wrappers.md`](docs/adr/0002-action-wrappers.md) (`Wrap(T, V)` model) · [`docs/adr/0001-consent-overlay.md`](docs/adr/0001-consent-overlay.md) (consent origin) · [`docs/INDEX.md`](docs/INDEX.md) *(currently authored in Russian; English summaries welcome via PR)*.
 
 ## License
 
