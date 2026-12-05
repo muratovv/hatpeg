@@ -8,7 +8,6 @@ import re
 import signal
 import subprocess
 import sys
-from pathlib import Path
 
 from hatpeg.contract import Action, Snapshot, Step
 
@@ -16,10 +15,10 @@ _DISPLAY = re.compile(r"^\{\{\s*action\.display\s*\}\}$")
 _INPUT = re.compile(r"^\{\{\s*input\s*\}\}$")
 
 
-def execute(snapshot: Snapshot, action: Action, *, log_path: Path) -> int:
+def execute(snapshot: Snapshot, action: Action) -> int:
     """Match at most one rule, run its step, then run T once. Return T's exit code."""
     if snapshot.rules and snapshot.rules[0].match_all:
-        _run_step(snapshot, action, log_path)
+        _run_step(snapshot, action)
     return _run_t(action)
 
 
@@ -35,22 +34,19 @@ def _run_t(action: Action) -> int:
     return completed.returncode
 
 
-def _run_step(snapshot: Snapshot, action: Action, log_path: Path) -> None:
+def _run_step(snapshot: Snapshot, action: Action) -> None:
     """Spawn the one handler. On failure, record fail-open and return."""
     step = snapshot.rules[0].steps[0]
     argv = _argv(step, snapshot, action)
     if argv is None:
         _audit("error")
         return
-    env = os.environ.copy()
-    env["SESSION_LOG"] = str(log_path)
     try:
         proc = subprocess.Popen(
             argv,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,  # session leader so SIGKILL hits this group only
-            env=env,
         )
     except OSError:
         _audit("error")

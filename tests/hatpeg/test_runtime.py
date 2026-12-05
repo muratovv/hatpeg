@@ -59,8 +59,9 @@ def test_counter_writes_one_when_run_once(tmp_path: Path) -> None:
 
 
 def test_successful_handler_runs_t_once(
-    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("SESSION_LOG", raising=False)
     counter = tmp_path / "count"
     seen = tmp_path / "seen"
     handler = _write_handler(
@@ -71,23 +72,22 @@ import pathlib
 import sys
 
 pathlib.Path(sys.argv[2]).write_text(
-    sys.argv[1] + "\\n" + os.environ["SESSION_LOG"],
+    sys.argv[1] + "\\n" + str("SESSION_LOG" in os.environ),
     encoding="utf-8",
 )
 """,
     )
-    log_path = tmp_path / "session.log"
     action = _action(counter)
     snapshot = make_snapshot(
         rules=(_rule(5000, ("{{ action.display }}", str(seen))),),
         handlers={"session.log": str(handler)},
     )
-    code = execute(snapshot, action, log_path=log_path)
+    code = execute(snapshot, action)
     captured = capfd.readouterr()
     assert code == 0
     assert counter.read_text(encoding="utf-8") == "1"
     assert "fail_open" not in captured.err
-    assert seen.read_text(encoding="utf-8") == f"{action.display}\n{log_path}"
+    assert seen.read_text(encoding="utf-8") == f"{action.display}\nFalse"
 
 
 def test_handler_exit_writes_fail_open_error(
@@ -111,7 +111,7 @@ raise SystemExit(2)
         rules=(_rule(5000),),
         handlers={"session.log": str(handler)},
     )
-    code = execute(snapshot, _action(counter), log_path=tmp_path / "session.log")
+    code = execute(snapshot, _action(counter))
     captured = capfd.readouterr()
     assert code == 0
     assert counter.read_text(encoding="utf-8") == "1"
@@ -139,7 +139,7 @@ time.sleep(2)
         handlers={"session.log": str(handler)},
     )
     started = time.monotonic()
-    code = execute(snapshot, _action(counter), log_path=tmp_path / "session.log")
+    code = execute(snapshot, _action(counter))
     elapsed = time.monotonic() - started
     captured = capfd.readouterr()
     assert code == 0
@@ -155,7 +155,7 @@ def test_a_missing_t_returns_127_without_a_traceback(
     snapshot = make_snapshot(rules=(), handlers={})
     action = Action(display="missing", argv=(str(missing),), input={})
 
-    assert execute(snapshot, action, log_path=tmp_path / "session.log") == 127
+    assert execute(snapshot, action) == 127
     captured = capfd.readouterr()
     assert "cannot run missing" in captured.err
     assert "Traceback" not in captured.err
@@ -169,7 +169,7 @@ def test_a_non_executable_t_returns_126_without_a_traceback(
     snapshot = make_snapshot(rules=(), handlers={})
     action = Action(display="command", argv=(str(command),), input={})
 
-    assert execute(snapshot, action, log_path=tmp_path / "session.log") == 126
+    assert execute(snapshot, action) == 126
     captured = capfd.readouterr()
     assert "cannot run command" in captured.err
     assert "Traceback" not in captured.err
@@ -185,7 +185,7 @@ def test_empty_argv_does_not_spawn_t(
         rules=(_rule(5000),),
         handlers={"session.log": str(handler)},
     )
-    code = execute(snapshot, action, log_path=tmp_path / "session.log")
+    code = execute(snapshot, action)
     captured = capfd.readouterr()
     assert code == 0
     assert not counter.exists()
@@ -208,7 +208,7 @@ raise SystemExit(3)
 """,
     )
     snapshot = make_snapshot(rules=(), handlers={"session.log": str(handler)})
-    code = execute(snapshot, _action(counter), log_path=tmp_path / "session.log")
+    code = execute(snapshot, _action(counter))
     captured = capfd.readouterr()
     assert code == 0
     assert counter.read_text(encoding="utf-8") == "1"

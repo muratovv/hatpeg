@@ -19,9 +19,12 @@ def _input(
     event: str = "PreToolUse",
     call_id: str | None = "call-1",
     secret: str = "secret-body",
+    session_dir: Path | None = None,
 ) -> dict:
     cache = tmp_path / "cache"
     cache.mkdir(exist_ok=True)
+    artifacts = session_dir if session_dir is not None else tmp_path / "artifacts"
+    artifacts.mkdir(exist_ok=True)
     hook = {
         "hook_event_name": event,
         "tool_name": "Write",
@@ -33,19 +36,24 @@ def _input(
         hook["tool_use_id"] = call_id
     return {
         "hook": hook,
-        "session": {"id": "session-1", "role": "maintainer", "provider": "grok", "cache_dir": str(cache)},
+        "session": {
+            "id": "session-1",
+            "role": "maintainer",
+            "provider": "grok",
+            "dir": str(artifacts),
+            "cache_dir": str(cache),
+        },
     }
 
 
 def _run(
     display: str,
     data: dict,
-    log: Path,
     *extra: str,
     env_extra: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
-    env["SESSION_LOG"] = str(log)
+    env.pop("SESSION_LOG", None)
     env.pop("AI_HATS_AUDIT_EVENTS_LOG_PATH", None)
     env.pop("AI_HATS_AUDIT_EVENTS_PAYLOAD", None)
     if env_extra:
@@ -65,9 +73,9 @@ def _events(path: Path) -> list[dict]:
 
 
 def test_metadata_pre_post_events_include_a_correlated_duration(tmp_path: Path) -> None:
-    log = tmp_path / "events.jsonl"
-    assert _run("Write\nnotes", _input(tmp_path), log).returncode == 0
-    assert _run("Write\nnotes", _input(tmp_path, "PostToolUse"), log).returncode == 0
+    log = tmp_path / "artifacts" / "audit-events.jsonl"
+    assert _run("Write\nnotes", _input(tmp_path)).returncode == 0
+    assert _run("Write\nnotes", _input(tmp_path, "PostToolUse")).returncode == 0
 
     pre, post = _events(log)
     assert pre["v"] == post["v"] == "audit-events/v1"
@@ -88,9 +96,9 @@ def test_metadata_pre_post_events_include_a_correlated_duration(tmp_path: Path) 
 
 
 def test_missing_call_id_and_missing_pre_have_explicit_time_status(tmp_path: Path) -> None:
-    log = tmp_path / "events.jsonl"
-    assert _run("one", _input(tmp_path, "PostToolUse", None), log).returncode == 0
-    assert _run("two", _input(tmp_path, "PostToolUse", "no-pre"), log).returncode == 0
+    log = tmp_path / "artifacts" / "audit-events.jsonl"
+    assert _run("one", _input(tmp_path, "PostToolUse", None)).returncode == 0
+    assert _run("two", _input(tmp_path, "PostToolUse", "no-pre")).returncode == 0
     missing_id, missing_pre = _events(log)
     assert missing_id["time"]["date_start"] is None
     assert missing_id["time"]["duration_ms"] is None
@@ -101,23 +109,24 @@ def test_missing_call_id_and_missing_pre_have_explicit_time_status(tmp_path: Pat
 
 
 def test_duplicate_pre_and_duplicate_post_are_not_guessed(tmp_path: Path) -> None:
-    log = tmp_path / "events.jsonl"
-    _run("one", _input(tmp_path), log)
-    _run("two", _input(tmp_path), log)
-    _run("post", _input(tmp_path, "PostToolUse"), log)
+    log = tmp_path / "artifacts" / "audit-events.jsonl"
+    _run("one", _input(tmp_path))
+    _run("two", _input(tmp_path))
+    _run("post", _input(tmp_path, "PostToolUse"))
     assert _events(log)[-1]["time"]["status"] == "ambiguous"
 
-    other = tmp_path / "other.jsonl"
-    _run("pre", _input(tmp_path, call_id="other"), other)
-    _run("post", _input(tmp_path, "PostToolUse", "other"), other)
-    _run("post", _input(tmp_path, "PostToolUse", "other"), other)
+    other_dir = tmp_path / "other"
+    other = other_dir / "audit-events.jsonl"
+    _run("pre", _input(tmp_path, call_id="other", session_dir=other_dir))
+    _run("post", _input(tmp_path, "PostToolUse", "other", session_dir=other_dir))
+    _run("post", _input(tmp_path, "PostToolUse", "other", session_dir=other_dir))
     assert _events(other)[-1]["time"]["status"] == "duplicate_post"
 
 
 def test_a_contended_state_lock_returns_a_null_duration(tmp_path: Path) -> None:
-    log = tmp_path / "events.jsonl"
+    log = tmp_path / "artifacts" / "audit-events.jsonl"
     data = _input(tmp_path)
-    _run("pre", data, log)
+    _run("pre", data)
     session_id = "session-1"
     call_id = "call-1"
     digest = hashlib.sha256(f"{session_id}\0{call_id}".encode()).hexdigest()
@@ -125,7 +134,7 @@ def test_a_contended_state_lock_returns_a_null_duration(tmp_path: Path) -> None:
     descriptor = os.open(lock_path, os.O_RDWR)
     fcntl.flock(descriptor, fcntl.LOCK_EX)
     try:
-        result = _run("post", _input(tmp_path, "PostToolUse"), log)
+        result = _run("post", _input(tmp_path, "PostToolUse"))
     finally:
         fcntl.flock(descriptor, fcntl.LOCK_UN)
         os.close(descriptor)
@@ -137,11 +146,10 @@ def test_a_contended_state_lock_returns_a_null_duration(tmp_path: Path) -> None:
 
 
 def test_full_payload_is_opt_in_and_environment_overrides_yaml(tmp_path: Path) -> None:
-    log = tmp_path / "events.jsonl"
+    log = tmp_path / "artifacts" / "audit-events.jsonl"
     result = _run(
         "Write notes",
         _input(tmp_path),
-        log,
         "--payload",
         "metadata",
         env_extra={"AI_HATS_AUDIT_EVENTS_PAYLOAD": "full"},
@@ -152,13 +160,12 @@ def test_full_payload_is_opt_in_and_environment_overrides_yaml(tmp_path: Path) -
 
 
 def test_output_environment_overrides_yaml_and_keeps_sessions_separate(tmp_path: Path) -> None:
-    default = tmp_path / "default.jsonl"
+    default = tmp_path / "artifacts" / "audit-events.jsonl"
     yaml_path = tmp_path / "yaml-session-1.jsonl"
     env_path = tmp_path / "env-session-1.jsonl"
     result = _run(
         "event",
         _input(tmp_path),
-        default,
         "--output",
         str(tmp_path / "yaml-{session_id}.jsonl"),
         env_extra={"AI_HATS_AUDIT_EVENTS_LOG_PATH": str(tmp_path / "env-{session_id}.jsonl")},
@@ -170,8 +177,8 @@ def test_output_environment_overrides_yaml_and_keeps_sessions_separate(tmp_path:
 
 
 def test_a_static_custom_output_is_rejected(tmp_path: Path) -> None:
-    log = tmp_path / "events.jsonl"
-    result = _run("event", _input(tmp_path), log, "--output", str(tmp_path / "shared.jsonl"))
+    log = tmp_path / "artifacts" / "audit-events.jsonl"
+    result = _run("event", _input(tmp_path), "--output", str(tmp_path / "shared.jsonl"))
     assert result.returncode == 1
     assert "session_id" in result.stderr
     assert not log.exists()
@@ -184,27 +191,61 @@ def test_traversal_session_ids_are_rejected(tmp_path: Path) -> None:
     for bad_id in ("..", ".", "a\\b", "a/b"):
         data = _input(tmp_path)
         data["session"]["id"] = bad_id
-        result = _run("event", data, tmp_path / "default.jsonl", "--output", template)
+        result = _run("event", data, "--output", template)
         assert result.returncode == 1, bad_id
         assert "invalid session id" in result.stderr
-    assert not (tmp_path / "events.jsonl").exists()
+    assert not (tmp_path / "artifacts" / "audit-events.jsonl").exists()
 
 
 def test_a_symlink_is_not_followed(tmp_path: Path) -> None:
     target = tmp_path / "target.jsonl"
     target.write_text("keep\n", encoding="utf-8")
-    log = tmp_path / "events.jsonl"
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    log = artifacts / "audit-events.jsonl"
     log.symlink_to(target)
 
-    assert _run("event", _input(tmp_path), log).returncode == 1
+    assert _run("event", _input(tmp_path)).returncode == 1
     assert target.read_text(encoding="utf-8") == "keep\n"
 
 
+def test_missing_or_invalid_session_dir_is_rejected_and_session_log_env_is_ignored(
+    tmp_path: Path,
+) -> None:
+    ignored = tmp_path / "ignored.jsonl"
+    for bad_dir in (None, "", "relative/dir", str(tmp_path / "missing")):
+        data = _input(tmp_path)
+        if bad_dir is None:
+            data["session"].pop("dir")
+        else:
+            data["session"]["dir"] = bad_dir
+        result = _run("event", data, env_extra={"SESSION_LOG": str(ignored)})
+        assert result.returncode == 1, bad_dir
+        assert "session dir" in result.stderr
+    assert not ignored.exists()
+
+
+def test_custom_output_works_without_session_dir(tmp_path: Path) -> None:
+    data = _input(tmp_path)
+    data["session"].pop("dir")
+    out = tmp_path / "custom-session-1.jsonl"
+    result = _run("event", data, "--output", str(tmp_path / "custom-{session_id}.jsonl"))
+    assert result.returncode == 0, result.stderr
+    assert out.is_file()
+
+
+def test_session_dir_with_braces_writes_default_audit_log(tmp_path: Path) -> None:
+    braced = tmp_path / "dir-{braced}"
+    result = _run("event", _input(tmp_path, session_dir=braced))
+    assert result.returncode == 0, result.stderr
+    assert (braced / "audit-events.jsonl").is_file()
+
+
 def test_concurrent_appends_are_whole_json_lines(tmp_path: Path) -> None:
-    log = tmp_path / "events.jsonl"
+    log = tmp_path / "artifacts" / "audit-events.jsonl"
 
     def write(index: int) -> int:
-        return _run(f"event-{index}", _input(tmp_path, call_id=f"call-{index}"), log).returncode
+        return _run(f"event-{index}", _input(tmp_path, call_id=f"call-{index}")).returncode
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         assert set(pool.map(write, range(24))) == {0}

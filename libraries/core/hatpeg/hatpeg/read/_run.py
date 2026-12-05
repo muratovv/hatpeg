@@ -32,10 +32,6 @@ def _identity(cache: Path) -> dict[str, object]:
     return data
 
 
-def _log_path(identity: dict[str, object]) -> Path:
-    return Path(str(identity["session_dir"])) / "audit-events.jsonl"
-
-
 def main() -> int:
     """Read one hook payload from stdin and apply the session ruleset."""
     raw = sys.stdin.read()
@@ -67,13 +63,13 @@ def handle(payload: dict, *, cache: Path) -> None:
             "id": identity["id"],
             "role": identity.get("role"),
             "provider": identity.get("provider"),
+            "dir": str(identity["session_dir"]),
             "cache_dir": str(cache),
         },
     }
     execute(
         snapshot,
         Action(display=_display(payload), argv=(), input=action_input),
-        log_path=_log_path(identity),
     )
 
 

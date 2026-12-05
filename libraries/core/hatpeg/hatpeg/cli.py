@@ -77,7 +77,6 @@ def _run(argv: list[str]) -> int:
     split = argv.index("--")
     parser = argparse.ArgumentParser(prog="hatpeg run")
     parser.add_argument("--snapshot", type=Path, required=True)
-    parser.add_argument("--log", type=Path, required=True)
     parser.add_argument("--input", default=None)
     try:
         namespace = parser.parse_args(argv[:split])
@@ -93,7 +92,7 @@ def _run(argv: list[str]) -> int:
         print(f"hatpeg: {exc}", file=sys.stderr)
         return 1
     action = Action(display=shlex.join(command), argv=tuple(command), input=payload)
-    return execute(snapshot, action, log_path=namespace.log)
+    return execute(snapshot, action)
 
 
 def _handlers(items: list[str]) -> dict[str, Path]:
