@@ -1,0 +1,6 @@
+schema_version: 1
+type: composite
+expr: >-
+  hatpeg::materialize
+  + hatpeg::pre-tool-use
+  + hatpeg::post-tool-use

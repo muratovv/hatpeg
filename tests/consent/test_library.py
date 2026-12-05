@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "libraries" / "skills" / "consent-engine"
+ENGINE = ROOT / "libraries" / "usage" / "skills" / "consent-engine"
 sys.path.insert(0, str(ENGINE))
 
 from consentlib import Operation, RuleError, load_operations, load_settings, rules_dir

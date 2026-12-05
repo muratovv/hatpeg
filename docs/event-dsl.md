@@ -7,13 +7,13 @@
 
 ## Верхнеуровневая схема правила
 
-| Поле | Значение |
-| ---- | -------- |
-| `on` | Список альтернативных selectors; правило активируется не больше одного раза на событие. |
-| `policy` | `fail_closed` или `fail_open` для ошибки обёртки. |
-| `steps` | Плоский последовательный список проверок, consent и handlers. |
-| `on_ok` | Необязательный последний handler; не требуется для продолжения. |
-| `on_fail` | Feedback/audit после отказа или ошибки; не выбирает исход заново. |
+| Поле      | Значение                                                                                |
+| --------- | --------------------------------------------------------------------------------------- |
+| `on`      | Список альтернативных selectors; правило активируется не больше одного раза на событие. |
+| `policy`  | `fail_closed` или `fail_open` для ошибки обёртки.                                       |
+| `steps`   | Плоский последовательный список проверок, consent и handlers.                           |
+| `on_ok`   | Необязательный последний handler; не требуется для продолжения.                         |
+| `on_fail` | Feedback/audit после отказа или ошибки; не выбирает исход заново.                       |
 
 Других обязательных полей нет. Compiler создаёт внутренний ID из component, пути и
 номера правила. Этот ID используется для детерминированного порядка, diagnostics и
@@ -40,6 +40,7 @@ type: prompt
 block: RULES
 heading: rack-consent
 ---
+
 ---
 schema: 1
 rules:
@@ -204,12 +205,12 @@ on:
 
 ### Базовые переменные
 
-| Переменная | Содержимое |
-| ---------- | ---------- |
-| `input` | Исходный tool input или event payload; при сериализации — JSON. |
-| `action` | Read-only descriptor действия; `action.display` — человекочитаемое имя. |
-| `results` | Результаты предыдущих шагов по их явному `id`. |
-| `error` | Структура текущей ошибки или отказа в `on_fail`, включая `error.message`. |
+| Переменная | Содержимое                                                                |
+| ---------- | ------------------------------------------------------------------------- |
+| `input`    | Исходный tool input или event payload; при сериализации — JSON.           |
+| `action`   | Read-only descriptor действия; `action.display` — человекочитаемое имя.   |
+| `results`  | Результаты предыдущих шагов по их явному `id`.                            |
+| `error`    | Структура текущей ошибки или отказа в `on_fail`, включая `error.message`. |
 
 `action` не является continuation: его нельзя вызвать или передать handler для
 исполнения. Continuation существует только как opaque one-shot capability внутри
@@ -413,14 +414,20 @@ rules:
     policy: fail_open
     steps:
       - run: session.log
-        args: ["{{ action.display }}"]
-        timeout: 100ms
+        args: [--payload, metadata, --, "{{ action.display }}", "{{ input }}"]
+        timeout: 500ms
 ```
 
-`session.log` — именованный adapter handler, который знает путь к логу текущей сессии
-и добавляет одну запись для каждого действия, прошедшего через adapter. В POC пишется
-только display action, не raw input. `fail_open` не позволяет сломанному логгеру
-блокировать исходное действие.
+`session.log` — именованный adapter handler, который пишет одну `audit-events/v1` JSONL
+запись для каждого normalized tool payload, прошедшего через adapter. По умолчанию артефакт —
+`<session_dir>/audit-events.jsonl`; YAML `--output` и launch env
+`AI_HATS_AUDIT_EVENTS_LOG_PATH` могут переопределить путь, причём env имеет приоритет.
+Metadata mode не пишет raw input/response; full mode включается только явно через
+`--payload full` или `AI_HATS_AUDIT_EVENTS_PAYLOAD=full`. Launch identity находится в nested
+`session`. PostToolUse содержит `time.date_start` из Pre и monotonic `time.duration_ms` при
+достоверной correlation по provider call id; при её отсутствии оба значения null, а
+`time.status` содержит reason. `fail_open` не позволяет сломанному логгеру блокировать
+исходное действие.
 
 ### Consent gate и защищённое действие
 

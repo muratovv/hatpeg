@@ -1,0 +1,8 @@
+rules:
+  - on:
+      - match: "*"
+    policy: fail_open
+    steps:
+      - run: session.log
+        args: [--payload, metadata, --, "{{ action.display }}", "{{ input }}"]
+        timeout: 500ms
