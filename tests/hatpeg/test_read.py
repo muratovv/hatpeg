@@ -132,3 +132,44 @@ def test_a_leading_dash_display_is_logged(
     )
     event = json.loads((artifacts / "audit-events.jsonl").read_text(encoding="utf-8"))
     assert event["display"] == "--output"
+
+
+def test_handle_passes_session_dir_in_input_without_session_log_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SESSION_LOG", raising=False)
+    seen = tmp_path / "seen.json"
+    spy = tmp_path / "spy.py"
+    spy.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, pathlib, sys\n"
+        "pathlib.Path(sys.argv[1]).write_text(\n"
+        "    json.dumps({'input': json.loads(sys.argv[2]), 'has_session_log': 'SESSION_LOG' in os.environ}),\n"
+        "    encoding='utf-8',\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    spy.chmod(0o755)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    snapshot = make_snapshot(
+        rules=(
+            Rule(
+                match_all=True,
+                policy="fail_open",
+                steps=(Step(run="spy", args=(str(seen), "{{ input }}"), timeout_ms=5000),),
+            ),
+        ),
+        handlers={"spy": str(spy)},
+    )
+    dump_snapshot(snapshot, cache / "hatpeg.json")
+    artifacts = _activate(monkeypatch, tmp_path, "spy-session", cache)
+
+    handle(
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "true"}},
+        cache=cache,
+    )
+    observed = json.loads(seen.read_text(encoding="utf-8"))
+    assert observed["has_session_log"] is False
+    assert observed["input"]["session"]["dir"] == str(artifacts)
+    assert observed["input"]["session"]["cache_dir"] == str(cache)

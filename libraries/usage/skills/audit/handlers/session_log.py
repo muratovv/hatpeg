@@ -16,6 +16,7 @@ from pathlib import Path
 
 _ENV_OUTPUT = "AI_HATS_AUDIT_EVENTS_LOG_PATH"
 _ENV_PAYLOAD = "AI_HATS_AUDIT_EVENTS_PAYLOAD"
+_DEFAULT_LOG_NAME = "audit-events.jsonl"
 _BASIS = "pre_post_handler_monotonic"
 _CALL_IDS = ("tool_use_id", "toolUseId", "tool_call_id")
 
@@ -43,15 +44,19 @@ def _payload(args: argparse.Namespace) -> tuple[dict, dict, str]:
     return hook, session, mode
 
 
-def _output(args: argparse.Namespace, session_id: str) -> Path:
+def _output(args: argparse.Namespace, session: dict) -> Path:
     configured = os.environ.get(_ENV_OUTPUT) or args.output
     if configured is None:
-        configured = os.environ.get("SESSION_LOG")
-        if not configured:
-            raise ValueError("no output path")
-    elif "{session_id}" not in configured:
+        session_dir = session.get("dir")
+        if not isinstance(session_dir, str) or not session_dir:
+            raise ValueError("no session dir")
+        base = Path(session_dir)
+        if not base.is_absolute() or not base.is_dir():
+            raise ValueError("session dir must be an existing absolute directory")
+        return base / _DEFAULT_LOG_NAME
+    if "{session_id}" not in configured:
         raise ValueError("custom output must contain {session_id}")
-    expanded = configured.replace("{session_id}", session_id)
+    expanded = configured.replace("{session_id}", str(session["id"]))
     if "{" in expanded or "}" in expanded:
         raise ValueError("unknown output placeholder")
     path = Path(expanded)
@@ -241,7 +246,7 @@ def main() -> int:
         args = _arguments(sys.argv[1:])
         hook, session, mode = _payload(args)
         record = _record(hook, session, args.display, mode)
-        path = _output(args, str(session["id"]))
+        path = _output(args, session)
         call_id = _call_id(hook)
         if record["event"] == "PreToolUse" and call_id is not None:
             try:

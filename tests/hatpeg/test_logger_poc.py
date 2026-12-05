@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -27,26 +28,35 @@ _ORDER = (
 )
 
 
-def _event_input(secret: str = "TOPSECRET") -> dict:
+def _event_input(session_dir: Path, secret: str = "TOPSECRET") -> dict:
     return {
         "hook": {
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
             "tool_input": {"secret": secret},
         },
-        "session": {"id": "poc", "cache_dir": "/unused"},
+        "session": {"id": "poc", "dir": str(session_dir), "cache_dir": "/unused"},
     }
 
 
-def _run(bin_args: list[str]) -> subprocess.CompletedProcess[str]:
+def _run(bin_args: list[str], *, session_dir: Path | None = None) -> subprocess.CompletedProcess[str]:
     if bin_args[0] == "run" and "--input" not in bin_args:
+        assert session_dir is not None
         split = bin_args.index("--")
-        bin_args = [*bin_args[:split], "--input", json.dumps(_event_input()), *bin_args[split:]]
+        bin_args = [
+            *bin_args[:split],
+            "--input",
+            json.dumps(_event_input(session_dir)),
+            *bin_args[split:],
+        ]
+    env = os.environ.copy()
+    env.pop("SESSION_LOG", None)
     return subprocess.run(
         [PY, str(BIN), *bin_args],
         check=False,
         capture_output=True,
         text=True,
+        env=env,
     )
 
 
@@ -75,13 +85,13 @@ def test_the_counter_outside_the_engine_writes_one(tmp_path: Path) -> None:
 
 
 def test_logger_records_display_once_and_hides_session_log(tmp_path: Path) -> None:
-    log = tmp_path / "session.log"
+    log = tmp_path / "audit-events.jsonl"
     marker = tmp_path / "marker"
     snapshot = tmp_path / "ruleset.json"
     compiled = _compile(EXAMPLE, LOGGER, snapshot)
     assert compiled.returncode == 0, compiled.stderr
     command = [PY, "-c", _ORDER, str(log), str(marker), "POC-DISPLAY"]
-    proc = _run(["run", "--snapshot", str(snapshot), "--log", str(log), "--", *command])
+    proc = _run(["run", "--snapshot", str(snapshot), "--", *command], session_dir=tmp_path)
     assert proc.returncode == 0, proc.stderr
     assert "T-RAN" in proc.stdout
     assert "SESSION_LOG=" not in proc.stdout
@@ -97,17 +107,17 @@ def test_run_still_logs_after_the_yaml_source_is_gone(tmp_path: Path) -> None:
     assert compiled.returncode == 0, compiled.stderr
     rules.unlink()
     assert rules.exists() is False
-    log = tmp_path / "session.log"
+    log = tmp_path / "audit-events.jsonl"
     marker = tmp_path / "marker"
     command = _counter(marker)
-    proc = _run(["run", "--snapshot", str(snapshot), "--log", str(log), "--", *command])
+    proc = _run(["run", "--snapshot", str(snapshot), "--", *command], session_dir=tmp_path)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(log.read_text(encoding="utf-8"))["display"] == shlex.join(command)
     assert marker.read_text(encoding="utf-8") == "1"
 
 
 def test_raw_input_is_not_written_to_the_log(tmp_path: Path) -> None:
-    log = tmp_path / "session.log"
+    log = tmp_path / "audit-events.jsonl"
     marker = tmp_path / "marker"
     snapshot = tmp_path / "ruleset.json"
     compiled = _compile(EXAMPLE, LOGGER, snapshot)
@@ -118,10 +128,8 @@ def test_raw_input_is_not_written_to_the_log(tmp_path: Path) -> None:
             "run",
             "--snapshot",
             str(snapshot),
-            "--log",
-            str(log),
             "--input",
-            json.dumps(_event_input()),
+            json.dumps(_event_input(tmp_path)),
             "--",
             *command,
         ]
@@ -137,9 +145,8 @@ def test_a_broken_logger_still_runs_t_once(tmp_path: Path) -> None:
     snapshot = tmp_path / "ruleset.json"
     compiled = _compile(EXAMPLE, handler, snapshot)
     assert compiled.returncode == 0, compiled.stderr
-    log = tmp_path / "session.log"
     marker = tmp_path / "marker"
-    proc = _run(["run", "--snapshot", str(snapshot), "--log", str(log), "--", *_counter(marker)])
+    proc = _run(["run", "--snapshot", str(snapshot), "--", *_counter(marker)], session_dir=tmp_path)
     assert proc.returncode == 0, proc.stderr
     assert "hatpeg: fail_open error" in proc.stderr
     assert marker.read_text(encoding="utf-8") == "1"
@@ -150,9 +157,8 @@ def test_a_slow_logger_still_runs_t_once(tmp_path: Path) -> None:
     snapshot = tmp_path / "ruleset.json"
     compiled = _compile(EXAMPLE, handler, snapshot)
     assert compiled.returncode == 0, compiled.stderr
-    log = tmp_path / "session.log"
     marker = tmp_path / "marker"
-    proc = _run(["run", "--snapshot", str(snapshot), "--log", str(log), "--", *_counter(marker)])
+    proc = _run(["run", "--snapshot", str(snapshot), "--", *_counter(marker)], session_dir=tmp_path)
     assert proc.returncode == 0, proc.stderr
     assert "hatpeg: fail_open timeout" in proc.stderr
     assert marker.read_text(encoding="utf-8") == "1"
@@ -168,9 +174,7 @@ def test_a_corrupt_snapshot_does_not_run_t(tmp_path: Path) -> None:
     data[start] = ord("0") if data[start] != ord("0") else ord("1")
     snapshot.write_bytes(bytes(data))
     marker = tmp_path / "marker"
-    proc = _run(
-        ["run", "--snapshot", str(snapshot), "--log", str(tmp_path / "session.log"), "--", *_counter(marker)]
-    )
+    proc = _run(["run", "--snapshot", str(snapshot), "--", *_counter(marker)], session_dir=tmp_path)
     assert proc.returncode == 1
     assert "hatpeg: snapshot" in proc.stderr
     assert marker.exists() is False
